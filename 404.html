@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>404 · XTT Developer</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
+<link rel="stylesheet" href="/assets/css/main.css?v=1">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="XTT Developer home">
+    <img src="/assets/img/xtt-logo-transparent.png" alt="XTT">
+    <span class="brand-word">DEVELOPER</span>
+  </a>
+</header>
+<main class="main" style="text-align:center;padding-top:14vh">
+  <h1 class="shine" style="font-size:4rem;margin:0">404</h1>
+  <p class="lede" style="margin:12px auto 24px">This page does not exist.</p>
+  <a class="btn btn-primary" href="/">Back to the Developer Portal</a>
+</main>
+<script>
+  /* Hash routes live on the index page: /keys -> /#keys etc. */
+  var known = ["overview","keys","projects","downloads","docs","webhooks","json",
+    "base64","uuid","color","regex","dns","http","console"];
+  var slug = location.pathname.replace(/^\/|\/$/g, "").toLowerCase();
+  if (known.indexOf(slug) !== -1) location.replace("/#" + slug);
+</script>
+</body>
+</html>
