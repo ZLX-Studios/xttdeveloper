@@ -3,10 +3,15 @@
 The developer portal for XTT. A registered XTT developer account is
 required to use the dashboard. Static site, free forever.
 
-## Developer accounts (honest local)
+## Developer accounts (PeerJS registry, shared with XTT Accounts)
 
-There is no XTT account server yet. Registration/login runs entirely in
-the visitor's browser:
+Developer accounts reuse the XTT Accounts registry
+(`xtt-accounts-registry-v1`, same PeerJS host-election as Paper Clash
+multiplayer; see `assets/js/xtt-accounts-peer.js`, identical in both repos).
+Register/login go to the registry host when online — developer fields
+(company/role/interest) ride along in the record — with local fallback and
+sync-up when nobody is hosting. The registry exists only while a host tab
+is open; plain passwords are never sent (PBKDF2 hash only).
 
 - Accounts live in `localStorage` (`xttdev.accounts.v1`); session in
   `xttdev.session.v1`. Per-developer data is namespaced per username

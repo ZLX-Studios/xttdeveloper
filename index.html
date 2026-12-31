@@ -32,7 +32,7 @@
     <img class="auth-logo" src="/assets/img/xtt-logo-transparent.png" alt="XTT">
     <h1 class="shine">Developer Portal</h1>
     <p class="lede">A registered XTT developer account is required. Free forever, like everything XTT.</p>
-    <div class="note"><p><strong>Honest note:</strong> there is no XTT account server yet. Your developer account is stored in <strong>this browser only</strong> (password salted + PBKDF2-hashed, never sent anywhere). Export your account file in Settings to move browsers.</p></div>
+    <div class="note"><p><strong id="registryStatus">Account registry: connecting…</strong> Developer accounts use the same PeerJS registry as XTT Accounts (like Paper Clash multiplayer): first visitor online hosts it, others connect, local fallback when nobody is hosting. Passwords are PBKDF2-hashed in your browser, plain password never sent; the registry host sees your hash + profile, so don't reuse an important password.</p></div>
     <div class="tabs" role="tablist">
       <button class="tab active" id="tabLogin" type="button">Log in</button>
       <button class="tab" id="tabRegister" type="button">Register</button>
@@ -517,6 +517,8 @@ More detail here.</textarea></label>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="/assets/js/app.js?v=2"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="/assets/js/xtt-accounts-peer.js?v=2"></script>
+<script src="/assets/js/app.js?v=3"></script>
 </body>
 </html>

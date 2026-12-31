@@ -1,0 +1,303 @@
+"use strict";
+/* XTT Accounts over PeerJS — same trick as Paper Clash multiplayer.
+   No account server: the first visitor online claims the well-known peer id
+   "xtt-accounts-registry-v1" and becomes the registry host; everyone else
+   connects to it over a PeerJS data connection. Records are gossiped to
+   connected clients and cached in each browser, so when a host tab closes
+   the next visitor can take over seeded from its cache.
+
+   Honest limits (also shown in the UI):
+   - The registry only exists while some visitor's tab is open hosting it.
+     If nobody is online, accounts fall back to local-only in this browser
+     and sync up next time a registry is reachable.
+   - Passwords are PBKDF2-hashed in your browser and the plain password is
+     never sent. The registry host does see your salt + hash and profile,
+     like any account server would — don't reuse an important password.
+   - Whoever claims the registry id first hosts it; a malicious host could
+     refuse or fake answers. Best-effort, free-forever infrastructure. */
+
+const XTT_REGISTRY_ID = "xtt-accounts-registry-v1";
+const XTT_CACHE_KEY = "xttaccounts.registryCache.v1";
+const XTT_PENDING_KEY = "xttaccounts.pendingSync.v1";
+
+/* ---------- pure record logic (unit-testable) ---------- */
+const xttNormUser = (u) => String(u || "").trim().toLowerCase();
+function xttValidUsername(u) { return /^[a-z0-9_.\-]{3,32}$/.test(u); }
+function xttSanitizeRecord(r) {
+  if (!r || typeof r !== "object") return null;
+  const username = xttNormUser(r.username);
+  if (!xttValidUsername(username) || !r.salt || !r.hash) return null;
+  const s = (v, n) => String(v == null ? "" : v).slice(0, n);
+  return {
+    username,
+    display: s(r.display, 48) || username,
+    email: s(r.email, 120),
+    bio: s(r.bio, 280),
+    color: /^#[0-9a-fA-F]{6}$/.test(r.color || "") ? r.color : "#9b8cff",
+    created: s(r.created, 40) || new Date().toISOString(),
+    updatedAt: Number(r.updatedAt) || Date.now(),
+    salt: s(r.salt, 64),
+    hash: s(r.hash, 128),
+    developer: r.developer && typeof r.developer === "object" ? {
+      company: s(r.developer.company, 60),
+      role: s(r.developer.role, 40),
+      interest: s(r.developer.interest, 40),
+    } : null,
+  };
+}
+/* Merge incoming records into a registry map; newer updatedAt wins.
+   Returns list of usernames that changed. */
+function xttMergeRecords(registry, incoming) {
+  const changed = [];
+  for (const raw of incoming || []) {
+    const rec = xttSanitizeRecord(raw);
+    if (!rec) continue;
+    const cur = registry[rec.username];
+    if (!cur || rec.updatedAt > (cur.updatedAt || 0)) {
+      registry[rec.username] = rec;
+      changed.push(rec.username);
+    }
+  }
+  return changed;
+}
+/* Registry-side message handler. Pure: mutates `registry`, returns reply.
+   Passwords never appear here — only PBKDF2 hashes computed client-side. */
+function xttHandleRegistryMessage(registry, msg) {
+  if (!msg || typeof msg !== "object") return { ok: false, error: "bad-request" };
+  const username = xttNormUser(msg.username);
+  switch (msg.type) {
+    case "ping":
+      return { ok: true, type: "pong", accounts: Object.keys(registry).length };
+    case "get-salt": {
+      const rec = registry[username];
+      if (!rec) return { ok: false, error: "no-such-user" };
+      return { ok: true, salt: rec.salt };
+    }
+    case "register": {
+      const rec = xttSanitizeRecord(msg.record);
+      if (!rec) return { ok: false, error: "invalid-record" };
+      if (registry[rec.username]) return { ok: false, error: "username-taken" };
+      if (rec.email && Object.values(registry).some(
+        (a) => a.email && a.email.toLowerCase() === rec.email.toLowerCase()))
+        return { ok: false, error: "email-taken" };
+      rec.updatedAt = Date.now();
+      registry[rec.username] = rec;
+      return { ok: true, record: rec, broadcast: [rec] };
+    }
+    case "login": {
+      const rec = registry[username];
+      if (!rec) return { ok: false, error: "no-such-user" };
+      if (msg.hash !== rec.hash) return { ok: false, error: "wrong-password" };
+      return { ok: true, record: rec };
+    }
+    case "update-profile": {
+      const rec = registry[username];
+      if (!rec) return { ok: false, error: "no-such-user" };
+      if (msg.proof !== rec.hash) return { ok: false, error: "wrong-password" };
+      const next = xttSanitizeRecord({ ...rec, ...msg.patch, username,
+        salt: rec.salt, hash: rec.hash, created: rec.created, updatedAt: Date.now() });
+      if (!next) return { ok: false, error: "invalid-record" };
+      registry[username] = next;
+      return { ok: true, record: next, broadcast: [next] };
+    }
+    case "change-password": {
+      const rec = registry[username];
+      if (!rec) return { ok: false, error: "no-such-user" };
+      if (msg.proof !== rec.hash) return { ok: false, error: "wrong-password" };
+      if (!msg.salt || !msg.hash) return { ok: false, error: "invalid-record" };
+      rec.salt = String(msg.salt).slice(0, 64);
+      rec.hash = String(msg.hash).slice(0, 128);
+      rec.updatedAt = Date.now();
+      return { ok: true, record: rec, broadcast: [rec] };
+    }
+    case "delete": {
+      const rec = registry[username];
+      if (!rec) return { ok: false, error: "no-such-user" };
+      if (msg.proof !== rec.hash) return { ok: false, error: "wrong-password" };
+      delete registry[username];
+      return { ok: true, broadcast: [], deleted: username };
+    }
+    case "sync-push": {
+      /* A client/host handing over records it cached while offline.
+         Only accept records for usernames we don't have, or strictly newer
+         versions whose hash matches what we already hold (profile sync) —
+         never let a push overwrite someone else's credentials. */
+      const accepted = [];
+      for (const raw of msg.records || []) {
+        const rec = xttSanitizeRecord(raw);
+        if (!rec) continue;
+        const cur = registry[rec.username];
+        if (!cur || (rec.updatedAt > (cur.updatedAt || 0) && rec.hash === cur.hash)) {
+          registry[rec.username] = rec;
+          accepted.push(rec);
+        }
+      }
+      return { ok: true, accepted: accepted.map((r) => r.username), broadcast: accepted };
+    }
+    case "sync-pull":
+      return { ok: true, records: Object.values(registry) };
+    default:
+      return { ok: false, error: "unknown-type" };
+  }
+}
+
+/* ---------- browser transport ---------- */
+class XttAccountsPeer {
+  /* opts: { onStatus(status, detail), seedRecords() -> [record...] } */
+  constructor(opts) {
+    this.opts = opts || {};
+    this.mode = "offline"; // host | client | offline
+    this.peer = null;
+    this.conn = null;      // client -> registry
+    this.clients = new Set();
+    this.registry = this.loadCache();
+    this.pending = new Map();
+    this.seq = 0;
+    this.destroyed = false;
+  }
+  loadCache() {
+    try { return JSON.parse(localStorage.getItem(XTT_CACHE_KEY)) || {}; }
+    catch (e) { return {}; }
+  }
+  saveCache() {
+    try { localStorage.setItem(XTT_CACHE_KEY, JSON.stringify(this.registry)); } catch (e) {}
+  }
+  status(mode, detail) {
+    this.mode = mode;
+    if (this.opts.onStatus) this.opts.onStatus(mode, detail || "");
+  }
+  seed() {
+    if (this.opts.seedRecords) xttMergeRecords(this.registry, this.opts.seedRecords());
+    this.saveCache();
+  }
+  /* Election: try to claim the registry id. If taken, become a client.
+     Resolves with the resulting mode; never rejects. */
+  start(timeoutMs) {
+    const timeout = timeoutMs || 7000;
+    return new Promise((resolve) => {
+      if (typeof Peer === "undefined") { this.status("offline", "PeerJS unavailable"); return resolve("offline"); }
+      this.seed();
+      let settled = false;
+      const done = (mode) => { if (!settled) { settled = true; resolve(mode); } };
+      const timer = setTimeout(() => { this.status("offline", "registry unreachable"); done("offline"); }, timeout);
+      let hostPeer;
+      try { hostPeer = new Peer(XTT_REGISTRY_ID); }
+      catch (e) { clearTimeout(timer); this.status("offline", "PeerJS error"); return done("offline"); }
+      hostPeer.on("open", () => {
+        clearTimeout(timer);
+        this.peer = hostPeer;
+        this.status("host", Object.keys(this.registry).length + " accounts");
+        hostPeer.on("connection", (conn) => this.acceptClient(conn));
+        hostPeer.on("disconnected", () => { try { hostPeer.reconnect(); } catch (e) {} });
+        done("host");
+      });
+      hostPeer.on("error", (err) => {
+        if (err && err.type === "unavailable-id") {
+          /* Someone else is hosting — join as a client. */
+          try { hostPeer.destroy(); } catch (e) {}
+          this.joinAsClient(timeout).then((mode) => { clearTimeout(timer); done(mode); });
+        } else if (!settled) {
+          clearTimeout(timer);
+          this.status("offline", "registry unreachable");
+          done("offline");
+        }
+      });
+    });
+  }
+  joinAsClient(timeoutMs) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = (mode) => { if (!settled) { settled = true; resolve(mode); } };
+      const timer = setTimeout(() => { this.status("offline", "registry unreachable"); done("offline"); }, timeoutMs || 7000);
+      let peer;
+      try { peer = new Peer(); } catch (e) { clearTimeout(timer); return done("offline"); }
+      peer.on("open", () => {
+        const conn = peer.connect(XTT_REGISTRY_ID, { reliable: true });
+        conn.on("open", async () => {
+          clearTimeout(timer);
+          this.peer = peer;
+          this.conn = conn;
+          this.status("client", "connected to registry");
+          conn.on("data", (data) => this.onClientData(data));
+          conn.on("close", () => { if (!this.destroyed) this.status("offline", "registry went offline"); });
+          /* Hand over anything we cached/created while offline, then pull. */
+          const mine = Object.values(this.registry);
+          if (mine.length) await this.request({ type: "sync-push", records: mine }).catch(() => null);
+          const pulled = await this.request({ type: "sync-pull" }).catch(() => null);
+          if (pulled && pulled.records) { xttMergeRecords(this.registry, pulled.records); this.saveCache(); }
+          done("client");
+        });
+        conn.on("error", () => { clearTimeout(timer); this.status("offline", "registry unreachable"); done("offline"); });
+      });
+      peer.on("error", () => { clearTimeout(timer); if (!settled) { this.status("offline", "registry unreachable"); done("offline"); } });
+    });
+  }
+  acceptClient(conn) {
+    conn.on("open", () => {
+      this.clients.add(conn);
+      this.status("host", Object.keys(this.registry).length + " accounts · " + this.clients.size + " connected");
+    });
+    conn.on("data", (msg) => {
+      const reply = xttHandleRegistryMessage(this.registry, msg);
+      this.saveCache();
+      const { broadcast, deleted, ...wire } = reply;
+      conn.send({ ...wire, reqId: msg && msg.reqId });
+      if ((broadcast && broadcast.length) || deleted) {
+        for (const other of this.clients) {
+          if (other !== conn && other.open)
+            other.send({ type: "records-updated", records: broadcast || [], deleted: deleted || null });
+        }
+      }
+    });
+    conn.on("close", () => this.clients.delete(conn));
+    conn.on("error", () => this.clients.delete(conn));
+  }
+  onClientData(data) {
+    if (!data) return;
+    if (data.type === "records-updated") {
+      xttMergeRecords(this.registry, data.records || []);
+      if (data.deleted) delete this.registry[data.deleted];
+      this.saveCache();
+      if (this.opts.onRecords) this.opts.onRecords(data);
+      return;
+    }
+    if (data.reqId && this.pending.has(data.reqId)) {
+      const { resolve } = this.pending.get(data.reqId);
+      this.pending.delete(data.reqId);
+      resolve(data);
+    }
+  }
+  /* Send a request to the registry (or handle locally when hosting). */
+  request(msg, timeoutMs) {
+    if (this.mode === "host") {
+      const reply = xttHandleRegistryMessage(this.registry, msg);
+      this.saveCache();
+      if (reply.broadcast && reply.broadcast.length) {
+        for (const c of this.clients)
+          if (c.open) c.send({ type: "records-updated", records: reply.broadcast, deleted: reply.deleted || null });
+      }
+      return Promise.resolve(reply);
+    }
+    if (this.mode !== "client" || !this.conn || !this.conn.open)
+      return Promise.reject(new Error("registry-offline"));
+    const reqId = "r" + (++this.seq) + "-" + Date.now();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(reqId);
+        reject(new Error("registry-timeout"));
+      }, timeoutMs || 8000);
+      this.pending.set(reqId, { resolve: (v) => { clearTimeout(timer); resolve(v); } });
+      this.conn.send({ ...msg, reqId });
+    });
+  }
+  get online() { return this.mode === "host" || this.mode === "client"; }
+  destroy() {
+    this.destroyed = true;
+    try { if (this.peer) this.peer.destroy(); } catch (e) {}
+  }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { XTT_REGISTRY_ID, xttNormUser, xttValidUsername,
+    xttSanitizeRecord, xttMergeRecords, xttHandleRegistryMessage, XttAccountsPeer };
+}

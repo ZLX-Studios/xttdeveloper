@@ -1,7 +1,8 @@
 "use strict";
 /* XTT Developer Portal — registered developer account required.
-   Honest local: account + data live in this browser's localStorage.
-   Passwords salted + PBKDF2-HMAC-SHA-256 (120k iterations), never sent. */
+   Accounts reuse the XTT Accounts PeerJS registry (xtt-accounts-registry-v1,
+   like Paper Clash multiplayer) with local fallback. Passwords salted +
+   PBKDF2-HMAC-SHA-256 (120k iterations); plain passwords never sent. */
 const $=(s,r)=>(r||document).querySelector(s), $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},
@@ -24,6 +25,28 @@ async function hashPassword(pw,saltB64){
   return toB64(bits);
 }
 const loadAccounts=()=>store.get(ACCOUNTS,{});
+/* ---------- peer registry (shared with XTT Accounts) ---------- */
+let peer=null;
+function registryStatus(mode,detail){const el=$("#registryStatus");if(!el)return;
+  el.textContent=mode==="host"?"Account registry: you are hosting it ("+detail+").":
+    mode==="client"?"Account registry: online — connected peer-to-peer.":
+    "Account registry: offline — local mode, syncs when a host appears."}
+function devRecords(){return Object.values(loadAccounts()).map(a=>({username:a.username,
+  display:a.display,email:a.email,bio:a.bio||"",color:a.color||"#9b8cff",created:a.created,
+  updatedAt:a.updatedAt||Date.now(),salt:a.salt,hash:a.hash,
+  developer:{company:a.company||"",role:a.role||"",interest:a.interest||""}}))}
+function cacheDevRecord(r){if(!r)return;const all=loadAccounts();
+  all[r.username]={username:r.username,email:r.email,display:r.display,
+    company:(r.developer||{}).company||"",role:(r.developer||{}).role||"",
+    interest:(r.developer||{}).interest||"",website:(all[r.username]||{}).website||"",
+    bio:r.bio||"",color:r.color||"#6f5fe0",created:r.created,updatedAt:r.updatedAt,
+    salt:r.salt,hash:r.hash};store.set(ACCOUNTS,all)}
+async function startPeer(){if(typeof XttAccountsPeer==="undefined"){registryStatus("offline");return}
+  peer=new XttAccountsPeer({onStatus:registryStatus,seedRecords:devRecords});
+  await peer.start();
+  if(peer.online&&devRecords().length)
+    peer.request({type:"sync-push",records:devRecords()}).catch(()=>{})}
+const peerReady=startPeer();
 let currentUser=null;
 const userKey=kind=>"xttdev."+kind+"."+currentUser;
 const loadUser=(kind,d)=>store.get(userKey(kind),d);
@@ -77,21 +100,50 @@ $("#registerForm").addEventListener("submit",async e=>{
   const user=$("#regUser").value.trim().toLowerCase(),email=$("#regEmail").value.trim(),pass=$("#regPass").value;
   if(!/^[a-z0-9_.-]{3,30}$/.test(user)){err.textContent="Username: 3-30 characters, letters/numbers/._- only.";return}
   if(pass!==$("#regPass2").value){err.textContent="Passwords do not match.";return}
-  const all=loadAccounts();
-  if(all[user]){err.textContent="That username is already registered in this browser. Log in instead.";return}
-  if(Object.values(all).some(a=>a.email.toLowerCase()===email.toLowerCase())){err.textContent="That email is already registered in this browser.";return}
   const salt=newSalt();
-  all[user]={username:user,email,display:$("#regDisplay").value.trim()||user,
+  const acc={username:user,email,display:$("#regDisplay").value.trim()||user,
     company:$("#regCompany").value.trim(),role:$("#regRole").value,interest:$("#regInterest").value,
-    website:"",bio:"",color:"#6f5fe0",created:new Date().toISOString(),salt,hash:await hashPassword(pass,salt)};
-  store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);
+    website:"",bio:"",color:"#6f5fe0",created:new Date().toISOString(),updatedAt:Date.now(),
+    salt,hash:await hashPassword(pass,salt)};
+  await peerReady;
+  if(peer&&peer.online){
+    const reply=await peer.request({type:"register",record:{...acc,
+      developer:{company:acc.company,role:acc.role,interest:acc.interest}}}).catch(()=>null);
+    if(reply&&!reply.ok){err.textContent=reply.error==="username-taken"
+      ?"That username is taken on the XTT registry. Log in instead."
+      :reply.error==="email-taken"?"That email is already registered."
+      :"Registry rejected the signup ("+reply.error+").";return}
+  }else{
+    const all=loadAccounts();
+    if(all[user]){err.textContent="That username is already registered in this browser. Log in instead.";return}
+    if(Object.values(all).some(a=>a.email.toLowerCase()===email.toLowerCase())){err.textContent="That email is already registered in this browser.";return}
+  }
+  const all=loadAccounts();all[user]=acc;store.set(ACCOUNTS,all);
+  currentUser=user;store.set(SESSION,user);
   showApp();log("account","developer account registered");toast("Welcome to XTT Developer ✓");
 });
 $("#loginForm").addEventListener("submit",async e=>{
   e.preventDefault();const err=$("#loginError");err.textContent="";
-  const user=$("#loginUser").value.trim().toLowerCase(),acc=loadAccounts()[user];
-  if(!acc){err.textContent="No developer account with that username in this browser. Register first.";return}
-  if(await hashPassword($("#loginPass").value,acc.salt)!==acc.hash){err.textContent="Wrong password.";return}
+  const user=$("#loginUser").value.trim().toLowerCase(),pass=$("#loginPass").value;
+  await peerReady;
+  let acc=null;
+  if(peer&&peer.online){
+    const sr=await peer.request({type:"get-salt",username:user}).catch(()=>null);
+    if(sr&&sr.ok){
+      const reply=await peer.request({type:"login",username:user,
+        hash:await hashPassword(pass,sr.salt)}).catch(()=>null);
+      if(reply&&reply.ok){cacheDevRecord(reply.record);acc=loadAccounts()[user]}
+      else if(reply&&reply.error==="wrong-password"){err.textContent="Wrong password.";return}
+    }
+  }
+  if(!acc){
+    acc=loadAccounts()[user];
+    if(!acc){err.textContent=peer&&peer.online
+      ?"No account with that username on the registry or in this browser. Register first."
+      :"Registry offline and no developer account in this browser. Register first.";return}
+    if(await hashPassword(pass,acc.salt)!==acc.hash){err.textContent="Wrong password.";return}
+    if(peer&&peer.online)peer.request({type:"sync-push",records:devRecords()}).catch(()=>{});
+  }
   currentUser=user;store.set(SESSION,user);showApp();log("account","logged in");toast("Welcome back ✓");
 });
 $("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);showAuth();setTab(true)});
