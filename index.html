@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>/* Force HTTPS (Safari/WebCrypto/PeerJS need a secure context). */
+<script>/* Force HTTPS (cert issued; WebCrypto/PeerJS need a secure context). */
 (function(){var h=location.hostname;
 if(location.protocol==="http:"&&h!=="localhost"&&h!=="127.0.0.1"&&h!=="[::1]"&&h!=="::1")
 location.replace("https://"+location.host+location.pathname+location.search+location.hash);})();</script>
@@ -12,7 +12,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
 <meta name="description" content="developer.xtt.one — the XTT developer portal. Register a free developer account, build with Pixie, XTT Search, XTTCHAT, XTT Docs and XTTPLAY.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=6">
+<link rel="stylesheet" href="/assets/css/main.css?v=8">
 </head>
 <body>
 <header class="topbar">
@@ -26,7 +26,6 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <strong id="clockMain">--:--:--</strong>
       <small id="clockSub">loading…</small>
     </span>
-    <a class="pill" href="https://xtt.one/" target="_blank" rel="noopener">xtt.one ↗</a>
     <button class="pill pill-btn" id="logoutBtn" type="button" hidden>Log out</button>
   </div>
 </header>
@@ -37,17 +36,16 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
     <img class="auth-logo" src="/assets/img/xtt-logo-transparent.png" alt="XTT">
     <h1 class="shine">Developer Portal</h1>
     <p class="lede">A registered XTT developer account is required. Free forever, like everything XTT.</p>
-    <div class="note"><p><strong id="registryStatus">Account registry: connecting…</strong> XTT stores your developer account information for future sign-ins. It syncs through the same PeerJS registry as XTT Accounts (like Paper Clash multiplayer) until a dedicated XTT account backend takes over. Passwords are PBKDF2-hashed, plain password never stored or sent; the registry host sees your hash + profile, so don't reuse an important password. The offline/private promise belongs to XTTCHAT, not XTT Accounts.</p></div>
     <div class="tabs" role="tablist">
       <button class="tab active" id="tabLogin" type="button">Log in</button>
       <button class="tab" id="tabRegister" type="button">Register</button>
     </div>
-    <form id="loginForm" autocomplete="on">
-      <label>Username or email<input id="loginUser" autocomplete="username" required placeholder="your-username or you@example.com"></label>
-      <label>Password<input id="loginPass" type="password" autocomplete="current-password" required></label>
-      <button class="btn btn-primary btn-block" type="submit">Log in to the dashboard</button>
+    <div id="loginForm">
+      <p class="lede">Sign-in happens on its own XTT Account authorize page.</p>
+      <a class="btn btn-primary btn-block" id="authorizeLink" href="https://accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select">Sign in with XTT Account</a>
+      <p class="muted center">No account detected yet? The authorize page will send you to sign up.</p>
       <p class="form-error" id="loginError" role="alert"></p>
-    </form>
+    </div>
     <form id="registerForm" autocomplete="on" hidden>
       <div class="form-grid">
         <label>Username<input id="regUser" autocomplete="username" maxlength="30" placeholder="e.g. pixeldev" required></label>
@@ -67,7 +65,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <button class="btn btn-primary btn-block" type="submit">Create developer account</button>
       <p class="form-error" id="regError" role="alert"></p>
     </form>
-    <p class="muted center">Just visiting? <a href="https://xtt.one/">xtt.one</a> · <a href="https://docs.xtt.one/index/">Docs</a> · <a href="https://search.xtt.one/">Search</a></p>
+    <p class="muted center">Developing only: <a href="https://docs.xtt.one/index/">Docs</a> · <a href="https://search.xtt.one/">Search</a> · <a href="https://accounts.xtt.one/">Account</a></p>
   </div>
 </section>
 
@@ -102,6 +100,21 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <a href="#dns" data-route="dns">◎ DNS Lookup</a>
       <a href="#http" data-route="http">↗ HTTP Checker</a>
       <a href="#console" data-route="console">&gt;_ Console / Logs</a>
+      <p class="nav-head">More tools</p>
+      <a href="#jwt" data-route="jwt">⚿ JWT Decoder</a>
+      <a href="#urltools" data-route="urltools">↗ URL Tools</a>
+      <a href="#markdown" data-route="markdown">▤ Markdown Preview</a>
+      <a href="#cron" data-route="cron">◷ Cron Builder</a>
+      <a href="#timestamp" data-route="timestamp"># Timestamp</a>
+      <a href="#password" data-route="password">⚿ Password Generator</a>
+      <a href="#hash" data-route="hash"># Hash Generator</a>
+      <a href="#diff" data-route="diff">± Diff Checker</a>
+      <a href="#meta" data-route="meta">▣ Meta Tags</a>
+      <a href="#seo" data-route="seo">◎ Robots + Sitemap</a>
+      <a href="#gradient" data-route="gradient">● Gradient / Shadow</a>
+      <a href="#qr" data-route="qr">▦ QR Code</a>
+      <a href="#lorem" data-route="lorem">≡ Lorem / Slug</a>
+      <a href="#convert" data-route="convert">⇄ Unit Converter</a>
       <a href="#settings" data-route="settings">⚙ Settings</a>
     </nav>
     <p class="side-foot">Developer account stored for future sign-ins.<br>Free forever.</p>
@@ -243,12 +256,11 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <p>Queries can start with a bang to jump elsewhere: <code>!g</code> Google, <code>!yt</code> YouTube, <code>!w</code> Wikipedia, <code>!gh</code> GitHub, <code>!chat</code> XTTCHAT, <code>!docs</code> XTT Docs, <code>!play</code> XTTPLAY, <code>!dl</code> Downloads. Create your own shortcut in the <a href="#bang">Bang Creator</a>.</p>
       <h2>Public XTT URLs</h2>
       <div class="cards">
-        <a class="card card-link" href="https://xtt.one/" target="_blank" rel="noopener"><strong>xtt.one</strong><span>Home</span></a>
         <a class="card card-link" href="https://search.xtt.one/" target="_blank" rel="noopener"><strong>search.xtt.one</strong><span>Search + Pixie</span></a>
         <a class="card card-link" href="https://chat.xtt.one/" target="_blank" rel="noopener"><strong>chat.xtt.one</strong><span>XTTCHAT</span></a>
         <a class="card card-link" href="https://docs.xtt.one/index/" target="_blank" rel="noopener"><strong>docs.xtt.one</strong><span>Documentation</span></a>
         <a class="card card-link" href="https://download.xtt.one/" target="_blank" rel="noopener"><strong>download.xtt.one</strong><span>Public downloads</span></a>
-        <a class="card card-link" href="https://xtt.one/play/" target="_blank" rel="noopener"><strong>xtt.one/play</strong><span>XTTPLAY games</span></a>
+        <a class="card card-link" href="#gamesubmit"><strong>XTTPLAY</strong><span>Submit a game</span></a>
       </div>
     </section>
 
@@ -359,7 +371,6 @@ More detail here.</textarea></label>
             <option value="download">Downloads page</option>
             <option value="play">XTTPLAY</option>
             <option value="chat">XTTCHAT</option>
-            <option value="home">xtt.one home</option>
           </select>
         </label>
         <label>Query / article slug<input id="linkValue" value="Paper Clash" maxlength="120"></label>
@@ -452,7 +463,7 @@ More detail here.</textarea></label>
         <label class="span2">Pattern<input id="regexPattern" value="xtt"></label>
         <label>Flags<input id="regexFlags" value="gi" maxlength="8"></label>
         <label>Matches<span class="stat-inline" id="regexCount">0</span></label>
-        <label class="span2">Test text<textarea id="regexText" rows="6">XTT is free forever. Paper Clash runs on xtt.one.</textarea></label>
+        <label class="span2">Test text<textarea id="regexText" rows="6">XTT is free forever. Paper Clash is an XTT game.</textarea></label>
       </form>
       <pre class="result" id="regexOutput" aria-live="polite">Matches will appear here.</pre>
     </section>
@@ -461,7 +472,7 @@ More detail here.</textarea></label>
       <h1>DNS Lookup</h1>
       <p class="lede">DNS-over-HTTPS via Cloudflare's public resolver, from your browser.</p>
       <form class="form-grid" id="dnsForm" autocomplete="off">
-        <label>Hostname<input id="dnsName" value="xtt.one"></label>
+        <label>Hostname<input id="dnsName" value="developer.xtt.one"></label>
         <label>Type<select id="dnsType"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>TXT</option><option>NS</option></select></label>
         <div class="btn-row span2"><button class="btn btn-primary" type="submit">Look up</button></div>
       </form>
@@ -472,7 +483,7 @@ More detail here.</textarea></label>
       <h1>HTTP Checker</h1>
       <p class="lede">Reachability + response time from your browser, honest about CORS opacity.</p>
       <form class="form-grid" id="httpForm" autocomplete="off">
-        <label class="span2">URL<input id="httpUrl" value="https://xtt.one/" inputmode="url"></label>
+        <label class="span2">URL<input id="httpUrl" value="https://developer.xtt.one/" inputmode="url"></label>
         <div class="btn-row span2"><button class="btn btn-primary" type="submit">Check</button></div>
       </form>
       <pre class="result" id="httpResult" aria-live="polite">Result will appear here.</pre>
@@ -493,6 +504,27 @@ More detail here.</textarea></label>
       </div>
     </section>
 
+    <section class="panel" data-panel="jwt" hidden><h1>JWT Decoder</h1><p class="lede">Decode header and payload locally. Signature is not verified.</p><label class="block">Token<textarea id="jwtInput" rows="5" placeholder="eyJ..."></textarea></label><div class="btn-row"><button class="btn btn-primary" id="jwtRun" type="button">Decode</button><button class="btn" data-copy="jwtOut" type="button">Copy</button></div><pre class="result" id="jwtOut"></pre></section>
+    <section class="panel" data-panel="urltools" hidden><h1>URL Tools</h1><label class="block">URL / text<textarea id="urlInput" rows="4">https://search.xtt.one/keyword:paper+clash</textarea></label><div class="btn-row"><button class="btn btn-primary" id="urlEncode" type="button">Encode</button><button class="btn" id="urlDecode" type="button">Decode</button><button class="btn" id="urlParse" type="button">Parse</button><button class="btn" data-copy="urlOut" type="button">Copy</button></div><pre class="result" id="urlOut"></pre></section>
+    <section class="panel" data-panel="markdown" hidden><h1>Markdown Preview</h1><label class="block">Markdown<textarea id="mdInput" rows="9"># Hello XTT
+
+Build **free** things.
+
+- Pixie
+- Paper Clash</textarea></label><div class="btn-row"><button class="btn btn-primary" id="mdRun" type="button">Preview</button><button class="btn" data-copy="mdHtml" type="button">Copy HTML</button></div><div class="note" id="mdPreview"></div><pre class="result" id="mdHtml"></pre></section>
+    <section class="panel" data-panel="cron" hidden><h1>Cron Builder</h1><div class="form-grid"><label>Minute<input id="cronMin" value="0"></label><label>Hour<input id="cronHour" value="18"></label><label>Day of month<input id="cronDom" value="*"></label><label>Month<input id="cronMon" value="*"></label><label>Day of week<input id="cronDow" value="*"></label></div><div class="output-row"><code class="output" id="cronOut"></code><button class="btn btn-small" data-copy="cronOut" type="button">Copy</button></div><p class="muted" id="cronExplain"></p></section>
+    <section class="panel" data-panel="timestamp" hidden><h1>Timestamp Converter</h1><div class="form-grid"><label>Unix seconds / ms<input id="tsInput"></label><label>Date<input id="tsDate" type="datetime-local"></label></div><div class="btn-row"><button class="btn btn-primary" id="tsRun" type="button">Convert</button><button class="btn" id="tsNow" type="button">Now</button></div><pre class="result" id="tsOut"></pre></section>
+    <section class="panel" data-panel="password" hidden><h1>Password Generator</h1><div class="form-grid"><label>Length<input id="pwLen" type="number" min="8" max="128" value="24"></label><label>Symbols<select id="pwSym"><option value="yes">Yes</option><option value="no">No</option></select></label></div><div class="btn-row"><button class="btn btn-primary" id="pwRun" type="button">Generate</button><button class="btn" data-copy="pwOut" type="button">Copy</button></div><pre class="result" id="pwOut"></pre></section>
+    <section class="panel" data-panel="hash" hidden><h1>Hash Generator</h1><label class="block">Text<textarea id="hashInput" rows="4">XTT free forever</textarea></label><div class="btn-row"><button class="btn btn-primary" id="hashRun" type="button">Hash SHA-256</button><button class="btn" data-copy="hashOut" type="button">Copy</button></div><pre class="result" id="hashOut"></pre></section>
+    <section class="panel" data-panel="diff" hidden><h1>Diff Checker</h1><div class="form-grid"><label>Original<textarea id="diffA" rows="8"></textarea></label><label>Changed<textarea id="diffB" rows="8"></textarea></label></div><div class="btn-row"><button class="btn btn-primary" id="diffRun" type="button">Compare lines</button></div><pre class="result" id="diffOut"></pre></section>
+    <section class="panel" data-panel="meta" hidden><h1>Meta Tags Generator</h1><div class="form-grid"><label>Title<input id="metaTitle" value="My XTT App"></label><label>Description<input id="metaDesc" value="Free forever."></label><label>URL<input id="metaUrl" value="https://developer.xtt.one/"></label><label>Image URL<input id="metaImg"></label><label>Theme color<input id="metaColor" type="color" value="#191919"></label></div><pre class="result" id="metaOut"></pre><div class="btn-row"><button class="btn btn-primary" data-copy="metaOut" type="button">Copy tags</button></div></section>
+    <section class="panel" data-panel="seo" hidden><h1>Robots + Sitemap</h1><div class="form-grid"><label>Site URL<input id="seoUrl" value="https://developer.xtt.one"></label><label class="span2">Paths, one per line<textarea id="seoPaths" rows="5">/
+/#api
+/#projects</textarea></label></div><h2>robots.txt</h2><pre class="result" id="robotsOut"></pre><h2>sitemap.xml</h2><pre class="result" id="sitemapOut"></pre><div class="btn-row"><button class="btn" data-copy="robotsOut" type="button">Copy robots</button><button class="btn" data-copy="sitemapOut" type="button">Copy sitemap</button></div></section>
+    <section class="panel" data-panel="gradient" hidden><h1>Gradient / Shadow</h1><div class="form-grid"><label>Color A<input id="gradA" type="color" value="#6f5fe0"></label><label>Color B<input id="gradB" type="color" value="#ff8fb2"></label><label>Angle<input id="gradAngle" type="number" value="135"></label><label>Shadow blur<input id="shadowBlur" type="number" value="32"></label></div><div class="note" id="gradPreview" style="min-height:120px"></div><pre class="result" id="gradOut"></pre><div class="btn-row"><button class="btn btn-primary" data-copy="gradOut" type="button">Copy CSS</button></div></section>
+    <section class="panel" data-panel="qr" hidden><h1>QR Code</h1><label class="block">Text / URL<input id="qrInput" value="https://developer.xtt.one/"></label><div class="btn-row"><button class="btn btn-primary" id="qrRun" type="button">Generate QR</button></div><p><img id="qrImg" alt="QR code" width="240" height="240"></p><p class="muted">Generated via api.qrserver.com.</p></section>
+    <section class="panel" data-panel="lorem" hidden><h1>Lorem / Slug</h1><div class="form-grid"><label>Words<input id="loremCount" type="number" min="1" max="500" value="40"></label><label>Slug text<input id="slugInput" value="My Cool XTT App!"></label></div><div class="btn-row"><button class="btn btn-primary" id="loremRun" type="button">Generate</button><button class="btn" data-copy="loremOut" type="button">Copy</button></div><pre class="result" id="loremOut"></pre></section>
+    <section class="panel" data-panel="convert" hidden><h1>Unit Converter</h1><div class="form-grid"><label>Value<input id="convVal" type="number" value="100"></label><label>From<select id="convFrom"><option>km</option><option>mi</option><option>kg</option><option>lb</option><option>°C</option><option>°F</option><option>MB</option><option>GB</option></select></label></div><pre class="result" id="convOut"></pre></section>
     <section class="panel" data-panel="settings" hidden>
       <h1>Settings</h1>
       <h2>Preferences</h2>
@@ -523,7 +555,7 @@ More detail here.</textarea></label>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="/assets/js/xtt-accounts-peer.js?v=6"></script>
-<script src="/assets/js/app.js?v=6"></script>
+<script src="/assets/js/xtt-accounts-peer.js?v=8"></script>
+<script src="/assets/js/app.js?v=8"></script>
 </body>
 </html>

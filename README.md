@@ -53,8 +53,8 @@ top-left, violet accent, shine headline. No profanity on the page.
 ## Files
 
 - `index.html` — auth gate + whole portal (one page, hash routing)
-- `assets/css/main.css` — styles (`?v=6` cache-bust)
-- `assets/js/app.js` — all logic (`?v=6` cache-bust)
+- `assets/css/main.css` — styles (`?v=8` cache-bust)
+- `assets/js/app.js` — all logic (`?v=8` cache-bust)
 - `assets/img/xtt-logo-transparent.png` — canonical transparent logo
 - `404.html` — real 404; known section slugs bounce to the hash route
 - `CNAME` — `developer.xtt.one`
@@ -72,3 +72,10 @@ cd xttdeveloper-repo
 python3 -m http.server 8000
 # open http://localhost:8000/ and register a developer account
 ```
+
+## Update: developing-only + authorize sign-in
+- No link to the main xtt.one website; portal focuses only on developing.
+- Account warning banner removed.
+- 39 sections: added JWT, URL tools, Markdown, Cron, Timestamp, Password, Hash, Diff, Meta Tags, Robots+Sitemap, Gradient/Shadow, QR, Lorem/Slug, Unit Converter.
+- Sign-in links to `https://accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select` (detected account preselected in the segment); authorize returns with a 5-minute proof the portal verifies.
+- Cache `?v=8`.

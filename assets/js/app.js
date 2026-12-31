@@ -194,36 +194,33 @@ $("#registerForm").addEventListener("submit",async e=>{
   showApp();log("account","developer account registered");
   toast(isFounder(acc)?"Welcome, Founder ★":"Welcome to XTT Developer ✓");
 });
-$("#loginForm").addEventListener("submit",async e=>{
-  e.preventDefault();const err=$("#loginError");err.textContent="";
-  const identifier=$("#loginUser").value.trim().toLowerCase(),pass=$("#loginPass").value;
+/* Sign-in is its own page: accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select
+   If a developer account is already detected here, preselect it in the literal segment. */
+function updateAuthorizeLink(){
+  const link=$("#authorizeLink");if(!link)return;
+  const known=Object.keys(loadAccounts());
+  const seg=known.length?encodeURIComponent(known[0]):"[account]";
+  link.href="https://accounts.xtt.one/authorize/?id=#DEVELOPER%/"+seg+"/account.select";
+}
+updateAuthorizeLink();
+const shaHex=str=>Array.from(xttSha256(enc.encode(str))).map(b=>b.toString(16).padStart(2,"0")).join("");
+async function handleAuthorizeReturn(){
+  const m=(location.hash||"").match(/^#authorize\/([^/]+)\/(\d+)\/([0-9a-f]{64})$/i);
+  if(!m)return false;
+  const username=decodeURIComponent(m[1]).toLowerCase(),ts=Number(m[2]),proof=m[3].toLowerCase();
   await peerReady;importRegistryCache();
-  let acc=null;
-  if(peer&&peer.online){
-    const sr=await peer.request({type:"get-salt",identifier}).catch(()=>null);
-    if(sr&&sr.ok){
-      const reply=await peer.request({type:"login",identifier,username:sr.username,
-        hash:await hashPassword(pass,sr.salt)}).catch(()=>null);
-      if(reply&&reply.ok){cacheDevRecord(reply.record);acc=loadAccounts()[reply.record.username]}
-      else if(reply&&reply.error==="wrong-password"){err.textContent="Wrong password.";return}
-    }
-  }
-  if(!acc){
-    acc=findLocalAccount(identifier);
-    if(!acc){err.textContent=peer&&peer.online
-      ?"No XTT account with that username or email. Register first."
-      :"Registry is syncing and no stored developer account was found here. Try again shortly, or register first.";return}
-    if(await hashPassword(pass,acc.salt)!==acc.hash){err.textContent="Wrong password.";return}
-    if(peer&&peer.online)peer.request({type:"sync-push",records:devRecords()}).catch(()=>{});
-  }
-  currentUser=acc.username;store.set(SESSION,currentUser);showApp();log("account","logged in");
-  toast(isFounder(acc)?"Welcome back, Founder ★":"Welcome back ✓");
-});
+  const acc=findLocalAccount(username);
+  const ok=acc&&Math.abs(Date.now()-ts)<5*60*1000&&shaHex(acc.hash+":"+username+":"+ts)===proof;
+  history.replaceState(null,"",location.pathname+location.search+"#overview");
+  if(!ok){showAuth();setTab(true);const e=$("#loginError");if(e)e.textContent="Authorize link expired or account not synced yet. Sign in again.";return true}
+  currentUser=username;store.set(SESSION,currentUser);showApp();log("account","signed in via XTT Account authorize");
+  toast(isFounder(acc)?"Welcome back, Founder ★":"Welcome back ✓");return true;
+}
 $("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);showAuth();setTab(true)});
 
 /* ---------- routing ---------- */
 const ROUTES=["overview","profile","projects","analytics","status","changelog","support","api","keys","embed",
- "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid","color","regex","dns","http","console","settings"];
+ "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid","color","regex","dns","http","console","jwt","urltools","markdown","cron","timestamp","password","hash","diff","meta","seo","gradient","qr","lorem","convert","settings"];
 const TITLES={api:"API Documentation",docstemplate:"Docs Template",gamesubmit:"Submit a Game",deeplink:"Link Builder",bang:"Bang Creator",http:"HTTP Checker",dns:"DNS Lookup",uuid:"UUID Generator",json:"JSON Formatter"};
 function route(){
   if(!currentUser)return;
@@ -440,7 +437,7 @@ function updateLink(){
   const t=$("#linkType").value,v=$("#linkValue").value.trim();
   const urls={search:keywordUrl(v),pixie:"https://search.xtt.one/pixie/?q="+encodeURIComponent(v).replace(/%20/g,"+"),
     docs:"https://docs.xtt.one/articles/?id="+encodeURIComponent(v.toLowerCase().replace(/\s+/g,"-"))+"/direct:stormy",
-    download:"https://download.xtt.one/",play:"https://xtt.one/play/",chat:"https://chat.xtt.one/",home:"https://xtt.one/"};
+    download:"https://download.xtt.one/",play:"https://download.xtt.one/",chat:"https://chat.xtt.one/"};
   $("#linkOut").textContent=urls[t];$("#linkOpen").href=urls[t];
   $("#linkValue").disabled=["download","play","chat","home"].includes(t);
 }
@@ -545,10 +542,7 @@ function manifestJson(){
 $("#manifestDownload").addEventListener("click",()=>{download("manifest.json",manifestJson(),"application/json");log("manifest","manifest downloaded")});
 
 /* ---------- status ---------- */
-const SITES=[["XTT Home","https://xtt.one/"],["XTT Search","https://search.xtt.one/"],
- ["Pixie","https://search.xtt.one/pixie/"],["XTT Docs","https://docs.xtt.one/index/"],
- ["Downloads","https://download.xtt.one/"],["XTTPLAY","https://xtt.one/play/"],
- ["Developer Portal","https://developer.xtt.one/"],["Accounts","https://accounts.xtt.one/"]];
+const SITES=[["XTT Search","https://search.xtt.one/"],["Pixie","https://search.xtt.one/pixie/"],["XTT Docs","https://docs.xtt.one/index/"],["Downloads","https://download.xtt.one/"],["Developer Portal","https://developer.xtt.one/"],["Accounts","https://accounts.xtt.one/"],["XTTCHAT","https://chat.xtt.one/"]];
 async function probe(url){
   const t0=performance.now();
   try{const r=await fetch(url,{cache:"no-store"});return{ok:r.ok,label:"HTTP "+r.status,ms:Math.round(performance.now()-t0)}}
@@ -726,14 +720,68 @@ $("#logExport").addEventListener("click",()=>{
 $("#logClear").addEventListener("click",()=>{saveUser("logs",[]);renderLogs();renderStats();toast("Logs cleared")});
 
 /* ---------- init ---------- */
+
+/* ---------- extra developer tools ---------- */
+const on=(id,ev,fn)=>{const el=document.getElementById(id);if(el)el.addEventListener(ev,fn)};
+const val=id=>{const el=document.getElementById(id);return el?el.value:""};
+const setOut=(id,t)=>{const el=document.getElementById(id);if(el)el.textContent=t};
+on("jwtRun","click",()=>{try{const parts=val("jwtInput").trim().split(".");if(parts.length<2)throw new Error("Need header.payload.signature");
+ const dec=x=>JSON.parse(decodeURIComponent(escape(atob(x.replace(/-/g,"+").replace(/_/g,"/")))));
+ setOut("jwtOut",JSON.stringify({header:dec(parts[0]),payload:dec(parts[1])},null,2));log("tool","JWT decoded")}catch(e){setOut("jwtOut","Error: "+e.message)}});
+on("urlEncode","click",()=>setOut("urlOut",encodeURIComponent(val("urlInput"))));
+on("urlDecode","click",()=>{try{setOut("urlOut",decodeURIComponent(val("urlInput")))}catch(e){setOut("urlOut","Error: "+e.message)}});
+on("urlParse","click",()=>{try{const u=new URL(val("urlInput"));setOut("urlOut",JSON.stringify({protocol:u.protocol,host:u.host,pathname:u.pathname,search:u.search,hash:u.hash,params:Object.fromEntries(u.searchParams)},null,2))}catch(e){setOut("urlOut","Error: "+e.message)}});
+function mdHtml(src){let h=esc(src).replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>").replace(/\*([^*]+)\*/g,"<em>$1</em>").replace(/`([^`]+)`/g,"<code>$1</code>");
+ return h.split(/\n/).map(l=>/^### /.test(l)?"<h3>"+l.slice(4)+"</h3>":/^## /.test(l)?"<h2>"+l.slice(3)+"</h2>":/^# /.test(l)?"<h1>"+l.slice(2)+"</h1>":/^- /.test(l)?"<li>"+l.slice(2)+"</li>":l.trim()?"<p>"+l+"</p>":"").join("\n")}
+function runMd(){const h=mdHtml(val("mdInput"));$("#mdPreview").innerHTML=h;setOut("mdHtml",h)}
+on("mdRun","click",runMd);on("mdInput","input",runMd);
+function runCron(){const c=[val("cronMin"),val("cronHour"),val("cronDom"),val("cronMon"),val("cronDow")].join(" ");
+ setOut("cronOut",c);setOut("cronExplain","Runs at minute "+val("cronMin")+", hour "+val("cronHour")+" (fields: minute hour day month weekday).")}
+["cronMin","cronHour","cronDom","cronMon","cronDow"].forEach(id=>on(id,"input",runCron));
+function runTs(){let n=Number(val("tsInput"));if(val("tsDate"))n=new Date(val("tsDate")).getTime();
+ if(!n){setOut("tsOut","Enter a timestamp or date.");return}const ms=n<1e12?n*1000:n,d=new Date(ms);
+ setOut("tsOut","Unix seconds: "+Math.floor(ms/1000)+"\nUnix ms: "+ms+"\nISO: "+d.toISOString()+"\nBucharest: "+d.toLocaleString("en-GB",{timeZone:"Europe/Bucharest"})+"\nLocal: "+d.toLocaleString())}
+on("tsRun","click",runTs);on("tsNow","click",()=>{$("#tsInput").value=Math.floor(Date.now()/1000);runTs()});
+on("pwRun","click",()=>{const len=Math.min(128,Math.max(8,Number(val("pwLen"))||24));
+ let chars="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";if(val("pwSym")==="yes")chars+="!@#$%^&*()-_=+[]{}";
+ const b=xttRandomBytes(len);setOut("pwOut",Array.from(b).map(x=>chars[x%chars.length]).join(""));log("tool","password generated")});
+on("hashRun","click",()=>setOut("hashOut",shaHex(val("hashInput"))));
+on("diffRun","click",()=>{const a=val("diffA").split("\n"),b=val("diffB").split("\n"),out=[];
+ for(let i=0;i<Math.max(a.length,b.length);i++){if(a[i]===b[i])out.push("  "+(a[i]||""));else{if(a[i]!==undefined)out.push("- "+a[i]);if(b[i]!==undefined)out.push("+ "+b[i])}}
+ setOut("diffOut",out.join("\n")||"No differences.")});
+function runMeta(){const t=esc(val("metaTitle")),d=esc(val("metaDesc")),u=esc(val("metaUrl")),img=esc(val("metaImg"));
+ setOut("metaOut",`<title>${t}</title>\n<meta name="description" content="${d}">\n<meta name="theme-color" content="${val("metaColor")}">\n<meta property="og:title" content="${t}">\n<meta property="og:description" content="${d}">\n<meta property="og:url" content="${u}">`+(img?`\n<meta property="og:image" content="${img}">`:"")+`\n<meta name="twitter:card" content="summary_large_image">`)}
+["metaTitle","metaDesc","metaUrl","metaImg","metaColor"].forEach(id=>on(id,"input",runMeta));
+function runSeo(){const base=val("seoUrl").replace(/\/$/,""),paths=val("seoPaths").split("\n").map(x=>x.trim()).filter(Boolean);
+ setOut("robotsOut","User-agent: *\nAllow: /\nSitemap: "+base+"/sitemap.xml");
+ setOut("sitemapOut",'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+paths.map(p=>"  <url><loc>"+base+(p.startsWith("/")?p:"/"+p)+"</loc></url>").join("\n")+"\n</urlset>")}
+["seoUrl","seoPaths"].forEach(id=>on(id,"input",runSeo));
+function runGrad(){const css=`background: linear-gradient(${val("gradAngle")}deg, ${val("gradA")}, ${val("gradB")});\nbox-shadow: 0 18px ${val("shadowBlur")}px rgba(0,0,0,.45);`;
+ $("#gradPreview").style.background=`linear-gradient(${val("gradAngle")}deg, ${val("gradA")}, ${val("gradB")})`;
+ $("#gradPreview").style.boxShadow=`0 18px ${val("shadowBlur")}px rgba(0,0,0,.45)`;setOut("gradOut",css)}
+["gradA","gradB","gradAngle","shadowBlur"].forEach(id=>on(id,"input",runGrad));
+function runQr(){$("#qrImg").src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&data="+encodeURIComponent(val("qrInput"))}
+on("qrRun","click",runQr);
+on("loremRun","click",()=>{const words="xtt free forever pixie search chat docs play launcher developer build create game account".split(" ");
+ const n=Math.min(500,Math.max(1,Number(val("loremCount"))||40));let out=[];
+ for(let i=0;i<n;i++)out.push(words[Math.floor(Math.random()*words.length)]);
+ const slug=val("slugInput").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+ setOut("loremOut",out.join(" ")+".\n\nSlug: "+slug)});
+function runConv(){const v=Number(val("convVal"))||0,f=val("convFrom");const map={"km":v+" km = "+(v*0.621371).toFixed(3)+" mi","mi":v+" mi = "+(v*1.60934).toFixed(3)+" km","kg":v+" kg = "+(v*2.20462).toFixed(3)+" lb","lb":v+" lb = "+(v*0.453592).toFixed(3)+" kg","°C":v+" °C = "+(v*9/5+32).toFixed(1)+" °F","°F":v+" °F = "+((v-32)*5/9).toFixed(1)+" °C","MB":v+" MB = "+(v/1024).toFixed(4)+" GB","GB":v+" GB = "+(v*1024)+" MB"};
+ setOut("convOut",map[f]||"")}
+["convVal","convFrom"].forEach(id=>on(id,"input",runConv));
+runMd();runCron();runMeta();runSeo();runGrad();runQr();runConv();
+
 function renderAll(){
   renderStats();renderProjects();renderTickets();renderKeys();renderBangs();renderStatus();
   renderChangelog();renderLogs();updateApiSearch();updateLink();updateEmbed();
   $("#docsOut").textContent=docsJson();$("#manifestOut").textContent=manifestJson();
   $("#bangOut").textContent=bangUrl();renderColor();runRegex();
 }
-(function init(){
+(async function init(){
+  if(await handleAuthorizeReturn())return;
   const saved=String(store.get(SESSION,null)||"").trim().toLowerCase();
   if(saved&&loadAccounts()[saved]){currentUser=saved;showApp()}
-  else{showAuth();setTab(Object.keys(loadAccounts()).length>0)}
+  else{showAuth();setTab(true);updateAuthorizeLink();
+    peerReady.then(()=>{importRegistryCache();updateAuthorizeLink()})}
 })();

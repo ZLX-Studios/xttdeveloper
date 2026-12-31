@@ -179,6 +179,9 @@ class XttAccountsPeer {
     this.pending = new Map();
     this.seq = 0;
     this.destroyed = false;
+    this.starting = null;   /* in-flight start() promise, de-dupes elections */
+    this.retryTimer = null; /* scheduled re-election after going offline */
+    this.retryDelayMs = 8000;
   }
   loadCache() {
     try {
@@ -199,20 +202,68 @@ class XttAccountsPeer {
     if (this.opts.seedRecords) xttMergeRecords(this.registry, this.opts.seedRecords());
     this.saveCache();
   }
+  /* Tear down the current Peer/connection without giving up entirely:
+     pending requests reject as registry-offline so callers can tell
+     "couldn't check" apart from a registry answer. */
+  teardown() {
+    for (const p of this.pending.values()) p.reject(new Error("registry-offline"));
+    this.pending.clear();
+    this.clients.clear();
+    this.conn = null;
+    if (this.peer) { try { this.peer.destroy(); } catch (e) {} this.peer = null; }
+  }
+  /* Re-run host election later. A registry that is offline now (host tab
+     closed, network blip, PeerJS hiccup) must not stay offline forever —
+     the next attempt may claim the id and become the host. */
+  scheduleRetry(delayMs) {
+    if (this.destroyed || this.retryTimer) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (!this.destroyed && !this.online) this.start().catch(() => {});
+    }, delayMs == null ? this.retryDelayMs : delayMs);
+  }
+  goOffline(detail, retryDelayMs) {
+    this.teardown();
+    this.status("offline", detail || "registry unreachable");
+    this.scheduleRetry(retryDelayMs);
+  }
+  /* Manual retry (e.g. on a sign-in attempt): cancel any scheduled retry
+     and re-run election now. Resolves with the resulting mode. */
+  retryNow(timeoutMs) {
+    if (this.online) return Promise.resolve(this.mode);
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    if (this.starting) return this.starting;
+    this.teardown();
+    return this.start(timeoutMs);
+  }
   /* Election: try to claim the registry id. If taken, become a client.
-     Resolves with the resulting mode; never rejects. */
+     Resolves with the resulting mode; never rejects. Concurrent calls
+     share one election; failures schedule an automatic retry. */
   start(timeoutMs) {
+    if (this.online) return Promise.resolve(this.mode);
+    if (this.starting) return this.starting;
     const timeout = timeoutMs || 7000;
-    return new Promise((resolve) => {
-      if (typeof Peer === "undefined") { this.status("offline", "PeerJS unavailable"); return resolve("offline"); }
+    this.starting = new Promise((resolve) => {
+      if (typeof Peer === "undefined") {
+        this.status("offline", "PeerJS unavailable");
+        this.scheduleRetry();
+        return resolve("offline");
+      }
       this.seed();
       let settled = false;
       const done = (mode) => { if (!settled) { settled = true; resolve(mode); } };
-      const timer = setTimeout(() => { this.status("offline", "registry unreachable"); done("offline"); }, timeout);
+      const timer = setTimeout(() => {
+        /* Election timed out: kill the half-open peer so it can't claim
+           the id later as a zombie host nobody is tracking. */
+        try { hostPeer.destroy(); } catch (e) {}
+        this.goOffline("registry unreachable");
+        done("offline");
+      }, timeout);
       let hostPeer;
       try { hostPeer = new Peer(XTT_REGISTRY_ID, XTT_PEER_OPTIONS); }
-      catch (e) { clearTimeout(timer); this.status("offline", "PeerJS error"); return done("offline"); }
+      catch (e) { clearTimeout(timer); this.goOffline("PeerJS error"); return done("offline"); }
       hostPeer.on("open", () => {
+        if (settled) { try { hostPeer.destroy(); } catch (e) {} return; }
         clearTimeout(timer);
         this.peer = hostPeer;
         this.status("host", Object.keys(this.registry).length + " accounts");
@@ -221,34 +272,56 @@ class XttAccountsPeer {
         done("host");
       });
       hostPeer.on("error", (err) => {
+        if (settled) return;
         if (err && err.type === "unavailable-id") {
           /* Someone else is hosting — join as a client. */
           try { hostPeer.destroy(); } catch (e) {}
           this.joinAsClient(timeout).then((mode) => { clearTimeout(timer); done(mode); });
-        } else if (!settled) {
+        } else {
           clearTimeout(timer);
-          this.status("offline", "registry unreachable");
+          try { hostPeer.destroy(); } catch (e) {}
+          this.goOffline("registry unreachable");
           done("offline");
         }
       });
-    });
+    }).then((mode) => { this.starting = null; return mode; });
+    return this.starting;
   }
   joinAsClient(timeoutMs) {
     return new Promise((resolve) => {
       let settled = false;
       const done = (mode) => { if (!settled) { settled = true; resolve(mode); } };
-      const timer = setTimeout(() => { this.status("offline", "registry unreachable"); done("offline"); }, timeoutMs || 7000);
+      const fail = (peer) => {
+        if (settled) return;
+        clearTimeout(timer);
+        if (peer) { try { peer.destroy(); } catch (e) {} }
+        this.goOffline("registry unreachable");
+        done("offline");
+      };
+      const timer = setTimeout(() => fail(peer), timeoutMs || 7000);
       let peer;
-      try { peer = new Peer(undefined, XTT_PEER_OPTIONS); } catch (e) { clearTimeout(timer); return done("offline"); }
+      try { peer = new Peer(undefined, XTT_PEER_OPTIONS); }
+      catch (e) { clearTimeout(timer); this.goOffline("PeerJS error"); return done("offline"); }
       peer.on("open", () => {
+        if (settled) { try { peer.destroy(); } catch (e) {} return; }
         const conn = peer.connect(XTT_REGISTRY_ID, { reliable: true });
         conn.on("open", async () => {
+          if (settled) return;
           clearTimeout(timer);
           this.peer = peer;
           this.conn = conn;
           this.status("client", "connected to registry");
           conn.on("data", (data) => this.onClientData(data));
-          conn.on("close", () => { if (!this.destroyed) this.status("offline", "registry went offline"); });
+          conn.on("close", () => {
+            /* Host tab closed: re-run election — this tab may become
+               the new host, seeded from its cache. */
+            if (!this.destroyed && this.conn === conn)
+              this.goOffline("registry host left — re-electing", 1500);
+          });
+          conn.on("error", () => {
+            if (!this.destroyed && this.conn === conn)
+              this.goOffline("registry connection lost — re-electing", 1500);
+          });
           /* Hand over anything we cached/created while offline, then pull. */
           const mine = Object.values(this.registry);
           if (mine.length) await this.request({ type: "sync-push", records: mine }).catch(() => null);
@@ -256,9 +329,9 @@ class XttAccountsPeer {
           if (pulled && pulled.records) { xttMergeRecords(this.registry, pulled.records); this.saveCache(); }
           done("client");
         });
-        conn.on("error", () => { clearTimeout(timer); this.status("offline", "registry unreachable"); done("offline"); });
+        conn.on("error", () => fail(peer));
       });
-      peer.on("error", () => { clearTimeout(timer); if (!settled) { this.status("offline", "registry unreachable"); done("offline"); } });
+      peer.on("error", () => fail(peer));
     });
   }
   acceptClient(conn) {
@@ -315,14 +388,18 @@ class XttAccountsPeer {
         this.pending.delete(reqId);
         reject(new Error("registry-timeout"));
       }, timeoutMs || 8000);
-      this.pending.set(reqId, { resolve: (v) => { clearTimeout(timer); resolve(v); } });
+      this.pending.set(reqId, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
       this.conn.send({ ...msg, reqId });
     });
   }
   get online() { return this.mode === "host" || this.mode === "client"; }
   destroy() {
     this.destroyed = true;
-    try { if (this.peer) this.peer.destroy(); } catch (e) {}
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    this.teardown();
   }
 }
 
