@@ -17,6 +17,7 @@
      refuse or fake answers. Best-effort until a dedicated XTT account backend takes over. */
 
 const XTT_REGISTRY_ID = "xtt-accounts-registry-v1";
+const XTT_PEER_OPTIONS = { host: "0.peerjs.com", port: 443, path: "/", secure: true };
 const XTT_CACHE_KEY = "xttaccounts.registryCache.v1";
 const XTT_PENDING_KEY = "xttaccounts.pendingSync.v1";
 
@@ -181,7 +182,7 @@ class XttAccountsPeer {
       const done = (mode) => { if (!settled) { settled = true; resolve(mode); } };
       const timer = setTimeout(() => { this.status("offline", "registry unreachable"); done("offline"); }, timeout);
       let hostPeer;
-      try { hostPeer = new Peer(XTT_REGISTRY_ID); }
+      try { hostPeer = new Peer(XTT_REGISTRY_ID, XTT_PEER_OPTIONS); }
       catch (e) { clearTimeout(timer); this.status("offline", "PeerJS error"); return done("offline"); }
       hostPeer.on("open", () => {
         clearTimeout(timer);
@@ -210,7 +211,7 @@ class XttAccountsPeer {
       const done = (mode) => { if (!settled) { settled = true; resolve(mode); } };
       const timer = setTimeout(() => { this.status("offline", "registry unreachable"); done("offline"); }, timeoutMs || 7000);
       let peer;
-      try { peer = new Peer(); } catch (e) { clearTimeout(timer); return done("offline"); }
+      try { peer = new Peer(undefined, XTT_PEER_OPTIONS); } catch (e) { clearTimeout(timer); return done("offline"); }
       peer.on("open", () => {
         const conn = peer.connect(XTT_REGISTRY_ID, { reliable: true });
         conn.on("open", async () => {

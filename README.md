@@ -53,8 +53,8 @@ top-left, violet accent, shine headline. No profanity on the page.
 ## Files
 
 - `index.html` — auth gate + whole portal (one page, hash routing)
-- `assets/css/main.css` — styles (`?v=4` cache-bust)
-- `assets/js/app.js` — all logic (`?v=4` cache-bust)
+- `assets/css/main.css` — styles (`?v=5` cache-bust)
+- `assets/js/app.js` — all logic (`?v=5` cache-bust)
 - `assets/img/xtt-logo-transparent.png` — canonical transparent logo
 - `404.html` — real 404; known section slugs bounce to the hash route
 - `CNAME` — `developer.xtt.one`
