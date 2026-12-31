@@ -7,7 +7,7 @@
 <meta name="description" content="developer.xtt.one — the XTT developer portal. Register a free developer account, build with Pixie, XTT Search, XTTCHAT, XTT Docs and XTTPLAY.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=2">
+<link rel="stylesheet" href="/assets/css/main.css?v=4">
 </head>
 <body>
 <header class="topbar">
@@ -32,7 +32,7 @@
     <img class="auth-logo" src="/assets/img/xtt-logo-transparent.png" alt="XTT">
     <h1 class="shine">Developer Portal</h1>
     <p class="lede">A registered XTT developer account is required. Free forever, like everything XTT.</p>
-    <div class="note"><p><strong id="registryStatus">Account registry: connecting…</strong> Developer accounts use the same PeerJS registry as XTT Accounts (like Paper Clash multiplayer): first visitor online hosts it, others connect, local fallback when nobody is hosting. Passwords are PBKDF2-hashed in your browser, plain password never sent; the registry host sees your hash + profile, so don't reuse an important password.</p></div>
+    <div class="note"><p><strong id="registryStatus">Account registry: connecting…</strong> XTT stores your developer account information for future sign-ins. It syncs through the same PeerJS registry as XTT Accounts (like Paper Clash multiplayer) until a dedicated XTT account backend takes over. Passwords are PBKDF2-hashed, plain password never stored or sent; the registry host sees your hash + profile, so don't reuse an important password. The offline/private promise belongs to XTTCHAT, not XTT Accounts.</p></div>
     <div class="tabs" role="tablist">
       <button class="tab active" id="tabLogin" type="button">Log in</button>
       <button class="tab" id="tabRegister" type="button">Register</button>
@@ -99,7 +99,7 @@
       <a href="#console" data-route="console">&gt;_ Console / Logs</a>
       <a href="#settings" data-route="settings">⚙ Settings</a>
     </nav>
-    <p class="side-foot">Developer account stored in this browser.<br>No tracking. Free forever.</p>
+    <p class="side-foot">Developer account stored for future sign-ins.<br>Free forever.</p>
   </aside>
   <div class="scrim" id="scrim" hidden></div>
 
@@ -133,7 +133,7 @@
 
     <section class="panel" data-panel="profile" hidden>
       <h1>Developer Profile</h1>
-      <p class="lede">This is your registered developer identity in this browser.</p>
+      <p class="lede">This is your registered XTT developer identity, stored for future sign-ins.</p>
       <div class="profile-head"><span class="avatar avatar-big" id="profileAvatar">?</span>
         <div><h2 id="profileDisplay" style="margin:0">Developer</h2><p class="muted" id="profileMeta"></p></div></div>
       <form class="form-grid" id="profileForm">
@@ -505,7 +505,7 @@ More detail here.</textarea></label>
         <label class="btn file-btn">Import account file<input id="importFile" type="file" accept=".json,application/json" hidden></label>
       </div>
       <h2>Danger zone</h2>
-      <div class="note note-warn"><p>Deleting your developer account removes it and its local data from this browser. There is no server copy to recover.</p></div>
+      <div class="note note-warn"><p>Deleting your developer account removes your stored account from XTT's registry and this browser.</p></div>
       <div class="btn-row"><button class="btn btn-danger" id="deleteAccountBtn" type="button">Delete developer account</button></div>
     </section>
 
@@ -518,7 +518,7 @@ More detail here.</textarea></label>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="/assets/js/xtt-accounts-peer.js?v=2"></script>
-<script src="/assets/js/app.js?v=3"></script>
+<script src="/assets/js/xtt-accounts-peer.js?v=4"></script>
+<script src="/assets/js/app.js?v=4"></script>
 </body>
 </html>

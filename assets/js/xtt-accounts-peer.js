@@ -1,6 +1,6 @@
 "use strict";
 /* XTT Accounts over PeerJS — same trick as Paper Clash multiplayer.
-   No account server: the first visitor online claims the well-known peer id
+   Account information is stored for future sign-ins; currently the first visitor online claims the well-known peer id
    "xtt-accounts-registry-v1" and becomes the registry host; everyone else
    connects to it over a PeerJS data connection. Records are gossiped to
    connected clients and cached in each browser, so when a host tab closes
@@ -8,13 +8,13 @@
 
    Honest limits (also shown in the UI):
    - The registry only exists while some visitor's tab is open hosting it.
-     If nobody is online, accounts fall back to local-only in this browser
+     Account records are stored and cached so they can sync for future sign-ins
      and sync up next time a registry is reachable.
    - Passwords are PBKDF2-hashed in your browser and the plain password is
      never sent. The registry host does see your salt + hash and profile,
      like any account server would — don't reuse an important password.
    - Whoever claims the registry id first hosts it; a malicious host could
-     refuse or fake answers. Best-effort, free-forever infrastructure. */
+     refuse or fake answers. Best-effort until a dedicated XTT account backend takes over. */
 
 const XTT_REGISTRY_ID = "xtt-accounts-registry-v1";
 const XTT_CACHE_KEY = "xttaccounts.registryCache.v1";

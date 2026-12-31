@@ -9,8 +9,7 @@ Developer accounts reuse the XTT Accounts registry
 (`xtt-accounts-registry-v1`, same PeerJS host-election as Paper Clash
 multiplayer; see `assets/js/xtt-accounts-peer.js`, identical in both repos).
 Register/login go to the registry host when online — developer fields
-(company/role/interest) ride along in the record — with local fallback and
-sync-up when nobody is hosting. The registry exists only while a host tab
+(company/role/interest) ride along in the stored record, syncing for future sign-ins until a dedicated XTT account backend takes over. XTT stores developer account information for future sign-ins; the offline/private promise belongs to XTTCHAT, not XTT Accounts. The registry exists only while a host tab
 is open; plain passwords are never sent (PBKDF2 hash only).
 
 - Accounts live in `localStorage` (`xttdev.accounts.v1`); session in
@@ -54,8 +53,8 @@ top-left, violet accent, shine headline. No profanity on the page.
 ## Files
 
 - `index.html` — auth gate + whole portal (one page, hash routing)
-- `assets/css/main.css` — styles (`?v=2` cache-bust)
-- `assets/js/app.js` — all logic (`?v=2` cache-bust)
+- `assets/css/main.css` — styles (`?v=4` cache-bust)
+- `assets/js/app.js` — all logic (`?v=4` cache-bust)
 - `assets/img/xtt-logo-transparent.png` — canonical transparent logo
 - `404.html` — real 404; known section slugs bounce to the hash route
 - `CNAME` — `developer.xtt.one`

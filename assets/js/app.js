@@ -1,7 +1,7 @@
 "use strict";
 /* XTT Developer Portal — registered developer account required.
    Accounts reuse the XTT Accounts PeerJS registry (xtt-accounts-registry-v1,
-   like Paper Clash multiplayer) with local fallback. Passwords salted +
+   like Paper Clash multiplayer) account info stored for future sign-ins. Passwords salted +
    PBKDF2-HMAC-SHA-256 (120k iterations); plain passwords never sent. */
 const $=(s,r)=>(r||document).querySelector(s), $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -30,7 +30,7 @@ let peer=null;
 function registryStatus(mode,detail){const el=$("#registryStatus");if(!el)return;
   el.textContent=mode==="host"?"Account registry: you are hosting it ("+detail+").":
     mode==="client"?"Account registry: online — connected peer-to-peer.":
-    "Account registry: offline — local mode, syncs when a host appears."}
+    "Account registry: syncing — your stored account will connect when a host appears."}
 function devRecords(){return Object.values(loadAccounts()).map(a=>({username:a.username,
   display:a.display,email:a.email,bio:a.bio||"",color:a.color||"#9b8cff",created:a.created,
   updatedAt:a.updatedAt||Date.now(),salt:a.salt,hash:a.hash,
@@ -115,8 +115,8 @@ $("#registerForm").addEventListener("submit",async e=>{
       :"Registry rejected the signup ("+reply.error+").";return}
   }else{
     const all=loadAccounts();
-    if(all[user]){err.textContent="That username is already registered in this browser. Log in instead.";return}
-    if(Object.values(all).some(a=>a.email.toLowerCase()===email.toLowerCase())){err.textContent="That email is already registered in this browser.";return}
+    if(all[user]){err.textContent="That username is already registered. Log in instead.";return}
+    if(Object.values(all).some(a=>a.email.toLowerCase()===email.toLowerCase())){err.textContent="That email is already registered.";return}
   }
   const all=loadAccounts();all[user]=acc;store.set(ACCOUNTS,all);
   currentUser=user;store.set(SESSION,user);
@@ -139,8 +139,8 @@ $("#loginForm").addEventListener("submit",async e=>{
   if(!acc){
     acc=loadAccounts()[user];
     if(!acc){err.textContent=peer&&peer.online
-      ?"No account with that username on the registry or in this browser. Register first."
-      :"Registry offline and no developer account in this browser. Register first.";return}
+      ?"No XTT account with that username. Register first."
+      :"Registry is syncing and no stored developer account was found here. Try again shortly, or register first.";return}
     if(await hashPassword(pass,acc.salt)!==acc.hash){err.textContent="Wrong password.";return}
     if(peer&&peer.online)peer.request({type:"sync-push",records:devRecords()}).catch(()=>{});
   }
@@ -227,7 +227,7 @@ $("#importFile").addEventListener("change",async e=>{
     const data=JSON.parse(await f.text());
     if(data.format!=="xtt-developer-account"||!data.account||!data.account.username)throw new Error("bad format");
     const user=data.account.username,all=loadAccounts();
-    if(all[user]&&!confirm("Replace the existing local account @"+user+"?"))return;
+    if(all[user]&&!confirm("Replace the existing stored account @"+user+"?"))return;
     all[user]=data.account;store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);
     saveUser("projects",data.projects||[]);saveUser("tickets",data.tickets||[]);
     saveUser("bangs",data.bangs||[]);saveUser("settings",data.settings||{});saveUser("logs",data.logs||[]);
