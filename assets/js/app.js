@@ -70,9 +70,10 @@ async function hashPassword(pw,saltB64){
 const FOUNDER_EMAIL="helloitsmilan_@xtt.one";
 const normEmail=e=>String(e||"").trim().toLowerCase();
 const isFounder=a=>Boolean(a)&&normEmail(a.email)===FOUNDER_EMAIL;
-const xuidOf=a=>(typeof xttXuidOf!=="undefined"?xttXuidOf(a||{}):String((a&&a.xuid)||"").toUpperCase());
+const normXuid=x=>{const m=String(x||"").trim().match(/^(?:xauth|XTT)-([A-Za-z0-9]{8,24})$/i);return m?"xauth-"+m[1].toUpperCase():String(x||"").trim()};
+const xuidOf=a=>(typeof xttXuidOf!=="undefined"?xttXuidOf(a||{}):normXuid(a&&a.xuid));
 function newXuid(){const taken=new Set(Object.values(loadAccounts()).map(a=>xuidOf(a)));
-  for(;;){const xuid="XTT-"+Array.from(xttRandomBytes(12),
+  for(;;){const xuid="xauth-"+Array.from(xttRandomBytes(12),
     b=>"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[b%36]).join("");
     if(!taken.has(xuid))return xuid}}
 const loadAccounts=()=>{const raw=store.get(ACCOUNTS,{}),all={};
@@ -105,7 +106,7 @@ function devRecords(){return Object.values(loadAccounts()).map(a=>({username:a.u
   updatedAt:a.updatedAt||Date.now(),salt:a.salt,hash:a.hash,
   developer:{company:a.company||"",role:a.role||"",interest:a.interest||""}}))}
 function cacheDevRecord(r){if(!r)return;const all=loadAccounts();
-  all[r.username]={username:r.username,xuid:(all[r.username]||{}).xuid||xuidOf(r),email:normEmail(r.email),
+  all[r.username]={username:r.username,xuid:all[r.username]?xuidOf(all[r.username]):xuidOf(r),email:normEmail(r.email),
     accountRole:isFounder(r)?"founder":"member",display:r.display,
     company:(r.developer||{}).company||"",role:(r.developer||{}).role||"",
     interest:(r.developer||{}).interest||"",website:(all[r.username]||{}).website||"",
@@ -220,7 +221,7 @@ async function handleAuthorizeReturn(){
   /* ?xuid= from the authorize redirect: shown in the URL, but the account
      record is the source of truth — a mismatched value is replaced with
      the account's real XUID rather than trusted. */
-  const xuid=acc?xuidOf(acc):new URLSearchParams(location.search).get("xuid");
+  const xuid=acc?xuidOf(acc):normXuid(new URLSearchParams(location.search).get("xuid"));
   history.replaceState(null,"",location.pathname+(xuid?"?xuid="+encodeURIComponent(xuid):"")+"#overview");
   if(!ok){showAuth();setTab(true);const e=$("#loginError");if(e)e.textContent="Authorize link expired or account not synced yet. Sign in again.";return true}
   currentUser=username;store.set(SESSION,currentUser);showApp();

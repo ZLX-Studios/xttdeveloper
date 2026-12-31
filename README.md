@@ -53,8 +53,8 @@ top-left, violet accent, shine headline. No profanity on the page.
 ## Files
 
 - `index.html` — auth gate + whole portal (one page, hash routing)
-- `assets/css/main.css` — styles (`?v=9` cache-bust)
-- `assets/js/app.js` — all logic (`?v=9` cache-bust)
+- `assets/css/main.css` — styles (`?v=10` cache-bust)
+- `assets/js/app.js` — all logic (`?v=10` cache-bust)
 - `assets/img/xtt-logo-transparent.png` — canonical transparent logo
 - `404.html` — real 404; known section slugs bounce to the hash route
 - `CNAME` — `developer.xtt.one`
@@ -78,8 +78,8 @@ python3 -m http.server 8000
 - Account warning banner removed.
 - 39 sections: added JWT, URL tools, Markdown, Cron, Timestamp, Password, Hash, Diff, Meta Tags, Robots+Sitemap, Gradient/Shadow, QR, Lorem/Slug, Unit Converter.
 - Sign-in links to `https://accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select` (detected account preselected in the segment); authorize returns with a 5-minute proof the portal verifies.
-- Cache `?v=9`.
+- Cache `?v=10`.
 
 ## Update: XUID
 - Authorize sign-in returns to `developer.xtt.one/?xuid=<XUID>#authorize/…`; the portal accepts `?xuid=`, keeps the account's canonical XUID in the URL (a mismatched value is replaced, not trusted), and shows it in the sidebar chip + profile.
-- Developer registration generates a stable XUID stored in the account record (same XUID as XTT Accounts for the same account).
+- Developer registration generates a stable `xauth-…` XUID stored in the account record (same XUID as XTT Accounts for the same account). Existing legacy `XTT-…` XUIDs migrate to `xauth-…` with the same suffix on read/sync.

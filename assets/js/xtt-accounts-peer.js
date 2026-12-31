@@ -44,14 +44,18 @@ function xttFindRecord(registry, identifier) {
   return null;
 }
 function xttValidUsername(u) { return /^[a-z0-9_.\-]{3,32}$/.test(u); }
-/* XUID — the XTT Unique User Identifier, e.g. XTT-7K3QX9A2MZ4P. Generated
-   once per account and stored in the record; it never changes afterwards
-   (profile edits, password changes and syncs all preserve it). Records
-   created before XUIDs existed get a deterministic one derived from
-   username+created+salt, so every device derives the same XUID for the
-   same legacy account and then stores it. */
-const xttNormXuid = (x) => String(x || "").trim().toUpperCase();
-function xttValidXuid(x) { return /^XTT-[A-Z0-9]{8,24}$/.test(xttNormXuid(x)); }
+/* XUID — the XTT Unique User Identifier, e.g. xauth-7K3QX9A2MZ4P.
+   Generated once per account and stored in the record; its suffix never
+   changes afterwards (profile edits, password changes and syncs all
+   preserve it). Legacy XTT-… values are accepted on read and migrated to
+   xauth-… with the same suffix. Records created before XUIDs existed get
+   a deterministic one derived from username+created+salt, so every device
+   derives the same XUID for the same legacy account and then stores it. */
+function xttNormXuid(x) {
+  const m = String(x || "").trim().match(/^(?:xauth|XTT)-([A-Za-z0-9]{8,24})$/i);
+  return m ? "xauth-" + m[1].toUpperCase() : String(x || "").trim();
+}
+function xttValidXuid(x) { return /^(?:xauth|XTT)-[A-Za-z0-9]{8,24}$/i.test(String(x || "").trim()); }
 function xttDeriveXuid(r, attempt) {
   const seed = [xttNormUser(r && r.username), (r && r.created) || "",
     (r && r.salt) || "", attempt || 0].join("|");
@@ -68,12 +72,13 @@ function xttDeriveXuid(r, attempt) {
     return 4294967296 * (2097151 & h2) + (h1 >>> 0);
   };
   const part = (n) => Math.floor(n).toString(36).toUpperCase().padStart(6, "0").slice(-6);
-  return "XTT-" + part(hash(seed, 0)) + part(hash(seed, 57));
+  return "xauth-" + part(hash(seed, 0)) + part(hash(seed, 57));
 }
 const xttXuidOf = (r) => xttValidXuid(r && r.xuid) ? xttNormXuid(r.xuid) : xttDeriveXuid(r || {});
 /* Keep XUIDs unique across the registry: if another account already holds
    this one, derive the next variant for the newcomer. */
 function xttUniqueXuid(registry, rec) {
+  rec.xuid = xttXuidOf(rec); /* migrate legacy XTT-… before comparing */
   const taken = (x) => Object.values(registry).some(
     (a) => a && a.username !== rec.username && xttXuidOf(a) === x);
   let attempt = 0;
@@ -128,6 +133,7 @@ function xttMergeRecords(registry, incoming) {
 function xttHandleRegistryMessage(registry, msg) {
   if (!msg || typeof msg !== "object") return { ok: false, error: "bad-request" };
   const found = xttFindRecord(registry, msg.identifier || msg.username);
+  if (found) found.xuid = xttXuidOf(found); /* migrate legacy XTT-… in place */
   const username = found ? found.username : xttNormUser(msg.username);
   switch (msg.type) {
     case "ping":
@@ -204,7 +210,8 @@ function xttHandleRegistryMessage(registry, msg) {
       return { ok: true, accepted: accepted.map((r) => r.username), broadcast: accepted };
     }
     case "sync-pull":
-      return { ok: true, records: Object.values(registry) };
+      return { ok: true, records: Object.values(registry).map(
+        (r) => ({ ...r, xuid: xttXuidOf(r) })) };
     default:
       return { ok: false, error: "unknown-type" };
   }
