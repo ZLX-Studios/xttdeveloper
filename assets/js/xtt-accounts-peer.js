@@ -44,6 +44,42 @@ function xttFindRecord(registry, identifier) {
   return null;
 }
 function xttValidUsername(u) { return /^[a-z0-9_.\-]{3,32}$/.test(u); }
+/* XUID — the XTT Unique User Identifier, e.g. XTT-7K3QX9A2MZ4P. Generated
+   once per account and stored in the record; it never changes afterwards
+   (profile edits, password changes and syncs all preserve it). Records
+   created before XUIDs existed get a deterministic one derived from
+   username+created+salt, so every device derives the same XUID for the
+   same legacy account and then stores it. */
+const xttNormXuid = (x) => String(x || "").trim().toUpperCase();
+function xttValidXuid(x) { return /^XTT-[A-Z0-9]{8,24}$/.test(xttNormXuid(x)); }
+function xttDeriveXuid(r, attempt) {
+  const seed = [xttNormUser(r && r.username), (r && r.created) || "",
+    (r && r.salt) || "", attempt || 0].join("|");
+  /* cyrb53, two seeds -> 12 base36 chars */
+  const hash = (s, seedN) => {
+    let h1 = 0xdeadbeef ^ seedN, h2 = 0x41c6ce57 ^ seedN;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+  };
+  const part = (n) => Math.floor(n).toString(36).toUpperCase().padStart(6, "0").slice(-6);
+  return "XTT-" + part(hash(seed, 0)) + part(hash(seed, 57));
+}
+const xttXuidOf = (r) => xttValidXuid(r && r.xuid) ? xttNormXuid(r.xuid) : xttDeriveXuid(r || {});
+/* Keep XUIDs unique across the registry: if another account already holds
+   this one, derive the next variant for the newcomer. */
+function xttUniqueXuid(registry, rec) {
+  const taken = (x) => Object.values(registry).some(
+    (a) => a && a.username !== rec.username && xttXuidOf(a) === x);
+  let attempt = 0;
+  while (taken(rec.xuid)) rec.xuid = xttDeriveXuid(rec, ++attempt);
+  return rec.xuid;
+}
 function xttSanitizeRecord(r) {
   if (!r || typeof r !== "object") return null;
   const username = xttNormUser(r.username);
@@ -51,6 +87,8 @@ function xttSanitizeRecord(r) {
   const s = (v, n) => String(v == null ? "" : v).slice(0, n);
   return {
     username,
+    xuid: xttValidXuid(r.xuid) ? xttNormXuid(r.xuid)
+      : xttDeriveXuid({ username, created: r.created, salt: r.salt }),
     display: s(r.display, 48) || username,
     email: xttNormEmail(s(r.email, 120)),
     role: xttRoleForEmail(r.email),
@@ -77,6 +115,8 @@ function xttMergeRecords(registry, incoming) {
     const cur = registry[rec.username];
     if (!cur || rec.updatedAt > (cur.updatedAt || 0) ||
         (rec.hash === cur.hash && rec.role !== cur.role)) {
+      if (cur) rec.xuid = xttXuidOf(cur); /* XUID never changes */
+      else xttUniqueXuid(registry, rec);
       registry[rec.username] = rec;
       changed.push(rec.username);
     }
@@ -95,7 +135,7 @@ function xttHandleRegistryMessage(registry, msg) {
     case "get-salt": {
       const rec = found;
       if (!rec) return { ok: false, error: "no-such-user" };
-      return { ok: true, salt: rec.salt, username: rec.username, role: rec.role };
+      return { ok: true, salt: rec.salt, username: rec.username, role: rec.role, xuid: xttXuidOf(rec) };
     }
     case "register": {
       const rec = xttSanitizeRecord(msg.record);
@@ -104,6 +144,7 @@ function xttHandleRegistryMessage(registry, msg) {
       if (rec.email && Object.values(registry).some(
         (a) => a.email && a.email.toLowerCase() === rec.email.toLowerCase()))
         return { ok: false, error: "email-taken" };
+      xttUniqueXuid(registry, rec);
       rec.updatedAt = Date.now();
       registry[rec.username] = rec;
       return { ok: true, record: rec, broadcast: [rec] };
@@ -121,6 +162,7 @@ function xttHandleRegistryMessage(registry, msg) {
       const next = xttSanitizeRecord({ ...rec, ...msg.patch, username,
         salt: rec.salt, hash: rec.hash, created: rec.created, updatedAt: Date.now() });
       if (!next) return { ok: false, error: "invalid-record" };
+      next.xuid = xttXuidOf(rec); /* profile edits never change the XUID */
       registry[username] = next;
       return { ok: true, record: next, broadcast: [next] };
     }
@@ -153,6 +195,8 @@ function xttHandleRegistryMessage(registry, msg) {
         const cur = registry[rec.username];
         if (!cur || (rec.hash === cur.hash &&
             (rec.updatedAt > (cur.updatedAt || 0) || rec.role !== cur.role))) {
+          if (cur) rec.xuid = xttXuidOf(cur);
+          else xttUniqueXuid(registry, rec);
           registry[rec.username] = rec;
           accepted.push(rec);
         }
@@ -406,5 +450,6 @@ class XttAccountsPeer {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { XTT_REGISTRY_ID, XTT_FOUNDER_EMAIL, xttNormUser, xttNormEmail,
     xttIsFounderEmail, xttRoleForEmail, xttFindRecord, xttValidUsername,
+    xttNormXuid, xttValidXuid, xttDeriveXuid, xttXuidOf, xttUniqueXuid,
     xttSanitizeRecord, xttMergeRecords, xttHandleRegistryMessage, XttAccountsPeer };
 }

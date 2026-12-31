@@ -70,11 +70,16 @@ async function hashPassword(pw,saltB64){
 const FOUNDER_EMAIL="helloitsmilan_@xtt.one";
 const normEmail=e=>String(e||"").trim().toLowerCase();
 const isFounder=a=>Boolean(a)&&normEmail(a.email)===FOUNDER_EMAIL;
+const xuidOf=a=>(typeof xttXuidOf!=="undefined"?xttXuidOf(a||{}):String((a&&a.xuid)||"").toUpperCase());
+function newXuid(){const taken=new Set(Object.values(loadAccounts()).map(a=>xuidOf(a)));
+  for(;;){const xuid="XTT-"+Array.from(xttRandomBytes(12),
+    b=>"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[b%36]).join("");
+    if(!taken.has(xuid))return xuid}}
 const loadAccounts=()=>{const raw=store.get(ACCOUNTS,{}),all={};
   for(const[k,a]of Object.entries(raw)){if(!a||typeof a!=="object")continue;
     const username=String(a.username||k).trim().toLowerCase();
     all[username]={...a,username,email:normEmail(a.email),
-      accountRole:isFounder(a)?"founder":"member"}}
+      accountRole:isFounder(a)?"founder":"member",xuid:xuidOf({...a,username})}}
   return all};
 /* Sign-in accepts username, "@username", or email — any case; also checks
    the registry cache, not just local accounts. */
@@ -95,12 +100,12 @@ function registryStatus(mode,detail){const el=$("#registryStatus");if(!el)return
   el.textContent=mode==="host"?"Account registry: you are hosting it ("+detail+").":
     mode==="client"?"Account registry: online — connected peer-to-peer.":
     "Account registry: syncing — your stored account will connect when a host appears."}
-function devRecords(){return Object.values(loadAccounts()).map(a=>({username:a.username,
+function devRecords(){return Object.values(loadAccounts()).map(a=>({username:a.username,xuid:xuidOf(a),
   display:a.display,email:a.email,bio:a.bio||"",color:a.color||"#9b8cff",created:a.created,
   updatedAt:a.updatedAt||Date.now(),salt:a.salt,hash:a.hash,
   developer:{company:a.company||"",role:a.role||"",interest:a.interest||""}}))}
 function cacheDevRecord(r){if(!r)return;const all=loadAccounts();
-  all[r.username]={username:r.username,email:normEmail(r.email),
+  all[r.username]={username:r.username,xuid:(all[r.username]||{}).xuid||xuidOf(r),email:normEmail(r.email),
     accountRole:isFounder(r)?"founder":"member",display:r.display,
     company:(r.developer||{}).company||"",role:(r.developer||{}).role||"",
     interest:(r.developer||{}).interest||"",website:(all[r.username]||{}).website||"",
@@ -172,7 +177,7 @@ $("#registerForm").addEventListener("submit",async e=>{
   if(!/^[a-z0-9_.-]{3,30}$/.test(user)){err.textContent="Username: 3-30 characters, letters/numbers/._- only.";return}
   if(pass!==$("#regPass2").value){err.textContent="Passwords do not match.";return}
   const salt=newSalt();
-  const acc={username:user,email,accountRole:isFounder({email})?"founder":"member",display:$("#regDisplay").value.trim()||user,
+  const acc={username:user,xuid:newXuid(),email,accountRole:isFounder({email})?"founder":"member",display:$("#regDisplay").value.trim()||user,
     company:$("#regCompany").value.trim(),role:$("#regRole").value,interest:$("#regInterest").value,
     website:"",bio:"",color:"#6f5fe0",created:new Date().toISOString(),updatedAt:Date.now(),
     salt,hash:await hashPassword(pass,salt)};
@@ -184,6 +189,7 @@ $("#registerForm").addEventListener("submit",async e=>{
       ?"That username is taken on the XTT registry. Log in instead."
       :reply.error==="email-taken"?"That email is already registered."
       :"Registry rejected the signup ("+reply.error+").";return}
+    if(reply&&reply.ok&&reply.record)acc.xuid=xuidOf(reply.record);
   }else{
     const all=loadAccounts();
     if(all[user]){err.textContent="That username is already registered. Log in instead.";return}
@@ -211,9 +217,14 @@ async function handleAuthorizeReturn(){
   await peerReady;importRegistryCache();
   const acc=findLocalAccount(username);
   const ok=acc&&Math.abs(Date.now()-ts)<5*60*1000&&shaHex(acc.hash+":"+username+":"+ts)===proof;
-  history.replaceState(null,"",location.pathname+location.search+"#overview");
+  /* ?xuid= from the authorize redirect: shown in the URL, but the account
+     record is the source of truth — a mismatched value is replaced with
+     the account's real XUID rather than trusted. */
+  const xuid=acc?xuidOf(acc):new URLSearchParams(location.search).get("xuid");
+  history.replaceState(null,"",location.pathname+(xuid?"?xuid="+encodeURIComponent(xuid):"")+"#overview");
   if(!ok){showAuth();setTab(true);const e=$("#loginError");if(e)e.textContent="Authorize link expired or account not synced yet. Sign in again.";return true}
-  currentUser=username;store.set(SESSION,currentUser);showApp();log("account","signed in via XTT Account authorize");
+  currentUser=username;store.set(SESSION,currentUser);showApp();
+  log("account","signed in via XTT Account authorize · XUID "+xuidOf(acc));
   toast(isFounder(acc)?"Welcome back, Founder ★":"Welcome back ✓");return true;
 }
 $("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);showAuth();setTab(true)});
@@ -247,11 +258,11 @@ function initials(name){return (name||"?").trim().split(/\s+/).slice(0,2).map(w=
 function renderIdentity(){
   const a=account();if(!a)return;
   $("#devName").textContent=a.display;
-  $("#devHandle").textContent="@"+a.username+(isFounder(a)?" · ★ Founder":"");
+  $("#devHandle").textContent="@"+a.username+(isFounder(a)?" · ★ Founder":"")+" · "+xuidOf(a);
   $("#welcomeName").textContent=a.display;
   for(const id of["#devAvatar","#profileAvatar"]){const el=$(id);el.textContent=initials(a.display);el.style.background=a.color||"#6f5fe0"}
   $("#profileDisplay").textContent=a.display;
-  $("#profileMeta").textContent=(isFounder(a)?"★ Founder of XTT · ":"")+"@"+a.username+" · "+a.role+(a.company?" · "+a.company:"")+
+  $("#profileMeta").textContent=(isFounder(a)?"★ Founder of XTT · ":"")+"@"+a.username+" · XUID "+xuidOf(a)+" · "+a.role+(a.company?" · "+a.company:"")+
     " · developer since "+a.created.slice(0,10)+(a.bio?" — "+a.bio:"");
   $("#profDisplay").value=a.display;$("#profEmail").value=a.email;$("#profCompany").value=a.company||"";
   $("#profWebsite").value=a.website||"";$("#profRole").value=a.role;$("#profColor").value=a.color||"#6f5fe0";
@@ -300,7 +311,8 @@ $("#importFile").addEventListener("change",async e=>{
     if(data.format!=="xtt-developer-account"||!data.account||!data.account.username)throw new Error("bad format");
     const user=data.account.username,all=loadAccounts();
     if(all[user]&&!confirm("Replace the existing stored account @"+user+"?"))return;
-    all[user]=data.account;store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);
+    all[user]={...data.account,xuid:xuidOf({...data.account,username:user})};
+    store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);
     saveUser("projects",data.projects||[]);saveUser("tickets",data.tickets||[]);
     saveUser("bangs",data.bangs||[]);saveUser("settings",data.settings||{});saveUser("logs",data.logs||[]);
     showApp();log("account","account imported");toast("Account imported ✓");
@@ -781,7 +793,11 @@ function renderAll(){
 (async function init(){
   if(await handleAuthorizeReturn())return;
   const saved=String(store.get(SESSION,null)||"").trim().toLowerCase();
-  if(saved&&loadAccounts()[saved]){currentUser=saved;showApp()}
+  if(saved&&loadAccounts()[saved]){currentUser=saved;
+    if(new URLSearchParams(location.search).has("xuid"))
+      history.replaceState(null,"",location.pathname+"?xuid="+
+        encodeURIComponent(xuidOf(loadAccounts()[saved]))+(location.hash||"#overview"));
+    showApp()}
   else{showAuth();setTab(true);updateAuthorizeLink();
     peerReady.then(()=>{importRegistryCache();updateAuthorizeLink()})}
 })();
