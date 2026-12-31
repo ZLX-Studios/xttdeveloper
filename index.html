@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>XTT Developer Portal</title>
-<meta name="description" content="developer.xtt.one — the XTT developer portal. Simple dashboard, API keys, projects, install links and dev tools. Everything runs in your browser.">
+<meta name="description" content="developer.xtt.one — the XTT developer portal. Register a free developer account, build with Pixie, XTT Search, XTTCHAT, XTT Docs and XTTPLAY.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=1">
+<link rel="stylesheet" href="/assets/css/main.css?v=2">
 </head>
 <body>
 <header class="topbar">
@@ -17,20 +17,76 @@
     <span class="brand-word">DEVELOPER</span>
   </a>
   <div class="top-right">
-    <span class="pill pill-live" id="clockPill" title="Your local time">--:--</span>
+    <span class="clock" id="clockBox" title="Live clock">
+      <strong id="clockMain">--:--:--</strong>
+      <small id="clockSub">loading…</small>
+    </span>
     <a class="pill" href="https://xtt.one/" target="_blank" rel="noopener">xtt.one ↗</a>
+    <button class="pill pill-btn" id="logoutBtn" type="button" hidden>Log out</button>
   </div>
 </header>
 
-<div class="layout">
+<!-- AUTH GATE -->
+<section class="auth-wrap" id="authWrap">
+  <div class="auth-card">
+    <img class="auth-logo" src="/assets/img/xtt-logo-transparent.png" alt="XTT">
+    <h1 class="shine">Developer Portal</h1>
+    <p class="lede">A registered XTT developer account is required. Free forever, like everything XTT.</p>
+    <div class="note"><p><strong>Honest note:</strong> there is no XTT account server yet. Your developer account is stored in <strong>this browser only</strong> (password salted + PBKDF2-hashed, never sent anywhere). Export your account file in Settings to move browsers.</p></div>
+    <div class="tabs" role="tablist">
+      <button class="tab active" id="tabLogin" type="button">Log in</button>
+      <button class="tab" id="tabRegister" type="button">Register</button>
+    </div>
+    <form id="loginForm" autocomplete="on">
+      <label>Username<input id="loginUser" autocomplete="username" required></label>
+      <label>Password<input id="loginPass" type="password" autocomplete="current-password" required></label>
+      <button class="btn btn-primary btn-block" type="submit">Log in to the dashboard</button>
+      <p class="form-error" id="loginError" role="alert"></p>
+    </form>
+    <form id="registerForm" autocomplete="on" hidden>
+      <div class="form-grid">
+        <label>Username<input id="regUser" autocomplete="username" maxlength="30" placeholder="e.g. pixeldev" required></label>
+        <label>Email<input id="regEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+        <label>Display name<input id="regDisplay" maxlength="50" placeholder="Your name or studio"></label>
+        <label>Company / app name<input id="regCompany" maxlength="60" placeholder="What are you building?"></label>
+        <label>Developer type
+          <select id="regRole"><option>Indie developer</option><option>Game developer</option><option>Web developer</option><option>Studio / team</option><option>Student</option><option>Other</option></select>
+        </label>
+        <label>Main interest
+          <select id="regInterest"><option>Pixie / XTT Search</option><option>XTTPLAY games</option><option>XTTCHAT</option><option>XTT Docs</option><option>XTT Launcher</option><option>Everything</option></select>
+        </label>
+        <label>Password<input id="regPass" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Confirm password<input id="regPass2" type="password" autocomplete="new-password" minlength="8" required></label>
+      </div>
+      <label class="check"><input type="checkbox" id="regAgree" required> I agree to build fair: no fake multiplayer, no impersonating XTT, free-forever spirit.</label>
+      <button class="btn btn-primary btn-block" type="submit">Create developer account</button>
+      <p class="form-error" id="regError" role="alert"></p>
+    </form>
+    <p class="muted center">Just visiting? <a href="https://xtt.one/">xtt.one</a> · <a href="https://docs.xtt.one/index/">Docs</a> · <a href="https://search.xtt.one/">Search</a></p>
+  </div>
+</section>
+
+<div class="layout" id="layout" hidden>
   <aside class="sidebar" id="sidebar" aria-label="Developer portal sections">
+    <div class="dev-chip"><span class="avatar" id="devAvatar">?</span><span><strong id="devName">Developer</strong><small id="devHandle">@dev</small></span></div>
     <nav id="sideNav">
       <p class="nav-head">Portal</p>
       <a href="#overview" data-route="overview">▦ Overview</a>
+      <a href="#profile" data-route="profile">◉ Developer Profile</a>
+      <a href="#projects" data-route="projects">◈ My Projects</a>
+      <a href="#analytics" data-route="analytics">▥ Analytics</a>
+      <a href="#status" data-route="status">● XTT Status</a>
+      <a href="#changelog" data-route="changelog">≡ Changelog</a>
+      <a href="#support" data-route="support">? Support Tickets</a>
+      <p class="nav-head">Build on XTT</p>
+      <a href="#api" data-route="api">⚡ API Documentation</a>
       <a href="#keys" data-route="keys">⚿ API Keys</a>
-      <a href="#projects" data-route="projects">◈ Projects</a>
-      <a href="#downloads" data-route="downloads">↓ Downloads / Install IDs</a>
-      <a href="#docs" data-route="docs">▤ Docs</a>
+      <a href="#embed" data-route="embed">▣ XTTCHAT Embed</a>
+      <a href="#docstemplate" data-route="docstemplate">▤ Docs Article Template</a>
+      <a href="#gamesubmit" data-route="gamesubmit">▶ Submit a Game</a>
+      <a href="#manifest" data-route="manifest">{ } App Manifest</a>
+      <a href="#deeplink" data-route="deeplink">↗ Link Builder</a>
+      <a href="#bang" data-route="bang">! Search Bang Creator</a>
       <p class="nav-head">Tools</p>
       <a href="#webhooks" data-route="webhooks">⇄ Webhook Tester</a>
       <a href="#json" data-route="json">{ } JSON Formatter</a>
@@ -41,121 +97,290 @@
       <a href="#dns" data-route="dns">◎ DNS Lookup</a>
       <a href="#http" data-route="http">↗ HTTP Checker</a>
       <a href="#console" data-route="console">&gt;_ Console / Logs</a>
+      <a href="#settings" data-route="settings">⚙ Settings</a>
     </nav>
-    <p class="side-foot">Everything here runs in your browser.<br>No backend, no tracking, no account.</p>
+    <p class="side-foot">Developer account stored in this browser.<br>No tracking. Free forever.</p>
   </aside>
   <div class="scrim" id="scrim" hidden></div>
 
   <main class="main" id="main">
-    <!-- OVERVIEW -->
     <section class="panel" data-panel="overview">
-      <h1 class="shine">Developer Portal</h1>
-      <p class="lede">One simple dashboard for building on XTT — keys, projects, install links and a toolbox. All client-side, all honest about it.</p>
+      <h1 class="shine">Welcome, <span id="welcomeName">developer</span></h1>
+      <p class="lede">Your XTT developer dashboard. Build with Pixie, Search, Chat, Docs, Play and the Launcher — normal public developer things, all free.</p>
       <div class="cards">
-        <a class="card" href="#keys"><span class="card-num" id="statKeys">0</span><span class="card-label">API keys saved locally</span></a>
-        <a class="card" href="#projects"><span class="card-num">7</span><span class="card-label">XTT projects</span></a>
-        <a class="card" href="#downloads"><span class="card-num">6</span><span class="card-label">install link presets</span></a>
+        <a class="card" href="#projects"><span class="card-num" id="statProjects">0</span><span class="card-label">my projects</span></a>
+        <a class="card" href="#keys"><span class="card-num" id="statKeys">0</span><span class="card-label">API keys saved</span></a>
+        <a class="card" href="#support"><span class="card-num" id="statTickets">0</span><span class="card-label">support tickets</span></a>
         <a class="card" href="#console"><span class="card-num" id="statLogs">0</span><span class="card-label">log entries</span></a>
       </div>
       <h2>Quick actions</h2>
       <div class="btn-row">
-        <a class="btn btn-primary" href="#keys">Manage API keys</a>
-        <a class="btn" href="#downloads">Generate install link</a>
+        <a class="btn btn-primary" href="#api">Read the API docs</a>
+        <a class="btn" href="#gamesubmit">Submit a game</a>
+        <a class="btn" href="#embed">Embed XTTCHAT</a>
         <a class="btn" href="https://search.xtt.one/pixie/" target="_blank" rel="noopener">Talk to Pixie ↗</a>
-        <a class="btn" href="https://docs.xtt.one/index/" target="_blank" rel="noopener">Read the docs ↗</a>
       </div>
-      <h2>How this portal works</h2>
-      <div class="note">
-        <p>This is a static site. There is no XTT developer account and no server storing your stuff.</p>
-        <p>Keys and logs you save stay in <strong>this browser's localStorage</strong> — they are never sent to XTT. Tools that talk to the network (DNS, HTTP, webhooks) call those services directly from your browser, and say so when a browser security rule (CORS) limits what they can see.</p>
+      <h2>XTT services for developers</h2>
+      <div class="cards">
+        <a class="card card-link" href="#api"><strong>Pixie + XTT Search</strong><span>Keyword URLs, bangs, bring-your-own-key AI.</span></a>
+        <a class="card card-link" href="#embed"><strong>XTTCHAT</strong><span>Link or embed chat in your site.</span></a>
+        <a class="card card-link" href="#docstemplate"><strong>XTT Docs</strong><span>Write articles in the Docs format.</span></a>
+        <a class="card card-link" href="#gamesubmit"><strong>XTTPLAY</strong><span>Submit community games.</span></a>
+        <a class="card card-link" href="#deeplink"><strong>Downloads + Launcher</strong><span>Public links anyone can share.</span></a>
+        <a class="card card-link" href="#status"><strong>Status</strong><span>Live checks of the XTT family.</span></a>
       </div>
     </section>
 
-    <!-- API KEYS -->
+    <section class="panel" data-panel="profile" hidden>
+      <h1>Developer Profile</h1>
+      <p class="lede">This is your registered developer identity in this browser.</p>
+      <div class="profile-head"><span class="avatar avatar-big" id="profileAvatar">?</span>
+        <div><h2 id="profileDisplay" style="margin:0">Developer</h2><p class="muted" id="profileMeta"></p></div></div>
+      <form class="form-grid" id="profileForm">
+        <label>Display name<input id="profDisplay" maxlength="50"></label>
+        <label>Email<input id="profEmail" type="email"></label>
+        <label>Company / app name<input id="profCompany" maxlength="60"></label>
+        <label>Website<input id="profWebsite" placeholder="https://…"></label>
+        <label>Developer type<select id="profRole"><option>Indie developer</option><option>Game developer</option><option>Web developer</option><option>Studio / team</option><option>Student</option><option>Other</option></select></label>
+        <label>Avatar color<input id="profColor" type="color" value="#6f5fe0"></label>
+        <label class="span2">Bio<textarea id="profBio" rows="3" maxlength="300" placeholder="What do you build?"></textarea></label>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Save profile</button></div>
+      </form>
+      <h2>Change password</h2>
+      <form class="form-grid" id="passForm">
+        <label>Current password<input id="passCurrent" type="password" autocomplete="current-password"></label>
+        <label>New password<input id="passNew" type="password" autocomplete="new-password" minlength="8"></label>
+        <div class="btn-row span2"><button class="btn" type="submit">Change password</button></div>
+      </form>
+    </section>
+
+    <section class="panel" data-panel="projects" hidden>
+      <h1>My Projects</h1>
+      <p class="lede">Your apps, games and sites that build on XTT. Stored locally, exportable in Settings.</p>
+      <form class="form-grid" id="projectForm">
+        <label>Project name<input id="projName" maxlength="60" required placeholder="My cool app"></label>
+        <label>Type<select id="projType"><option>Web app</option><option>Game</option><option>Android app</option><option>Windows app</option><option>Bot / integration</option><option>Other</option></select></label>
+        <label>URL<input id="projUrl" placeholder="https://…"></label>
+        <label>Status<select id="projStatus"><option>Idea</option><option>In development</option><option>Beta</option><option>Live</option><option>Paused</option></select></label>
+        <label class="span2">Description<textarea id="projDesc" rows="2" maxlength="300"></textarea></label>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit" id="projSubmit">Add project</button>
+        <button class="btn" type="button" id="projCancel" hidden>Cancel edit</button></div>
+      </form>
+      <ul class="key-list" id="projectList"></ul>
+      <p class="muted" id="projectEmpty">No projects yet. Add your first one above.</p>
+    </section>
+
+    <section class="panel" data-panel="analytics" hidden>
+      <h1>Analytics</h1>
+      <p class="lede">Local activity analytics for your developer account — real counts of what you do in this portal, stored only here. No visitor tracking exists to report, and this page won't invent any.</p>
+      <div class="cards">
+        <a class="card" href="#console"><span class="card-num" id="anActions">0</span><span class="card-label">portal actions logged</span></a>
+        <a class="card" href="#projects"><span class="card-num" id="anProjects">0</span><span class="card-label">projects</span></a>
+        <a class="card" href="#keys"><span class="card-num" id="anKeys">0</span><span class="card-label">keys managed</span></a>
+        <a class="card" href="#support"><span class="card-num" id="anTickets">0</span><span class="card-label">tickets</span></a>
+      </div>
+      <h2>Actions by type</h2>
+      <div id="anBars"></div>
+      <h2>Last 7 days</h2>
+      <div id="anDays"></div>
+    </section>
+
+    <section class="panel" data-panel="status" hidden>
+      <h1>XTT Status</h1>
+      <p class="lede">Live checks from your browser. Exact status codes show when CORS allows; otherwise an honest “reachable (opaque)”.</p>
+      <div class="btn-row"><button class="btn btn-primary" id="checkAllBtn" type="button">Check all</button></div>
+      <ul class="project-list" id="statusList"></ul>
+    </section>
+
+    <section class="panel" data-panel="changelog" hidden>
+      <h1>Changelog</h1>
+      <p class="lede">What's new for XTT developers.</p>
+      <div id="changelogList"></div>
+    </section>
+
+    <section class="panel" data-panel="support" hidden>
+      <h1>Support Tickets</h1>
+      <p class="lede">Open a ticket locally, then send it to XTT by email with one click — there's no ticket server yet, and this page won't pretend otherwise.</p>
+      <form class="form-grid" id="ticketForm">
+        <label>Subject<input id="ticketSubject" maxlength="100" required></label>
+        <label>Category<select id="ticketCat"><option>Bug</option><option>API / Pixie</option><option>Game submission</option><option>Account</option><option>Feature request</option><option>Other</option></select></label>
+        <label>Priority<select id="ticketPri"><option>Low</option><option>Normal</option><option>High</option></select></label>
+        <label>Related project<input id="ticketProject" maxlength="60"></label>
+        <label class="span2">Message<textarea id="ticketBody" rows="5" required></textarea></label>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Create ticket</button></div>
+      </form>
+      <ul class="key-list" id="ticketList"></ul>
+      <p class="muted" id="ticketEmpty">No tickets yet.</p>
+    </section>
+
+    <section class="panel" data-panel="api" hidden>
+      <h1>API Documentation</h1>
+      <p class="lede">The public ways to build on XTT. No secret endpoints, no keys required from XTT itself.</p>
+      <h2>XTT Search — keyword URLs</h2>
+      <div class="note"><p>Send users to a search with a clean URL:</p>
+      <p><code>https://search.xtt.one/keyword:your+query</code></p>
+      <p>Spaces become <code>+</code>. Results have no sponsored links. Try it:</p></div>
+      <form class="form-grid" id="apiSearchForm">
+        <label class="span2">Query<input id="apiQuery" value="what is Paper Clash"></label>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Build URL</button></div>
+      </form>
+      <div class="output-row"><code class="output" id="apiSearchOut"></code><button class="btn btn-small" data-copy="apiSearchOut" type="button">Copy</button><a class="btn btn-small" id="apiSearchOpen" target="_blank" rel="noopener">Open ↗</a></div>
+      <h2>OpenSearch</h2>
+      <p>Let browsers offer XTT Search as a search engine. Add this to your page head:</p>
+      <div class="output-row"><code class="output" id="opensearchCode">&lt;link rel="search" type="application/opensearchdescription+xml" title="XTT Search" href="https://search.xtt.one/opensearch.xml"&gt;</code><button class="btn btn-small" data-copy="opensearchCode" type="button">Copy</button></div>
+      <h2>Pixie — XTT Search AI</h2>
+      <div class="note">
+        <p>Pixie lives at <code>https://search.xtt.one/pixie/</code> and answers in search results. She runs on a free no-key brain by default, or the visitor's own key (NVIDIA Build, Gemini, OpenAI, xAI Grok) pasted into Pixie — keys stay in the visitor's browser.</p>
+        <p>Deep-link a question: <code>https://search.xtt.one/pixie/?q=your+question</code></p>
+        <p>There is no public Pixie API key program yet. If you build something that needs one, open a support ticket.</p>
+      </div>
+      <h2>Bangs</h2>
+      <p>Queries can start with a bang to jump elsewhere: <code>!g</code> Google, <code>!yt</code> YouTube, <code>!w</code> Wikipedia, <code>!gh</code> GitHub, <code>!chat</code> XTTCHAT, <code>!docs</code> XTT Docs, <code>!play</code> XTTPLAY, <code>!dl</code> Downloads. Create your own shortcut in the <a href="#bang">Bang Creator</a>.</p>
+      <h2>Public XTT URLs</h2>
+      <div class="cards">
+        <a class="card card-link" href="https://xtt.one/" target="_blank" rel="noopener"><strong>xtt.one</strong><span>Home</span></a>
+        <a class="card card-link" href="https://search.xtt.one/" target="_blank" rel="noopener"><strong>search.xtt.one</strong><span>Search + Pixie</span></a>
+        <a class="card card-link" href="https://chat.xtt.one/" target="_blank" rel="noopener"><strong>chat.xtt.one</strong><span>XTTCHAT</span></a>
+        <a class="card card-link" href="https://docs.xtt.one/index/" target="_blank" rel="noopener"><strong>docs.xtt.one</strong><span>Documentation</span></a>
+        <a class="card card-link" href="https://download.xtt.one/" target="_blank" rel="noopener"><strong>download.xtt.one</strong><span>Public downloads</span></a>
+        <a class="card card-link" href="https://xtt.one/play/" target="_blank" rel="noopener"><strong>xtt.one/play</strong><span>XTTPLAY games</span></a>
+      </div>
+    </section>
+
     <section class="panel" data-panel="keys" hidden>
       <h1>API Keys</h1>
-      <p class="lede">Pixie runs on bring-your-own-key. Get a key from a provider, save it here for reference, then paste it into <a href="https://search.xtt.one/pixie/" target="_blank" rel="noopener">Pixie</a>.</p>
+      <p class="lede">Pixie runs on bring-your-own-key. Get a key from a provider, keep it here, paste it into <a href="https://search.xtt.one/pixie/" target="_blank" rel="noopener">Pixie</a>.</p>
       <div class="cards cards-providers">
-        <div class="card card-static"><strong>NVIDIA Build</strong><span>Generous free tier — Pixie's default pick.</span><a class="btn btn-small" href="https://build.nvidia.com/" target="_blank" rel="noopener">Get a key ↗</a></div>
+        <div class="card card-static"><strong>NVIDIA Build</strong><span>Generous free tier.</span><a class="btn btn-small" href="https://build.nvidia.com/" target="_blank" rel="noopener">Get a key ↗</a></div>
         <div class="card card-static"><strong>Google Gemini</strong><span>Free tier via AI Studio. New keys start with AQ.</span><a class="btn btn-small" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key ↗</a></div>
         <div class="card card-static"><strong>OpenAI (ChatGPT)</strong><span>API billing is separate from ChatGPT Plus.</span><a class="btn btn-small" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Get a key ↗</a></div>
         <div class="card card-static"><strong>xAI Grok</strong><span>Grok models via the xAI console.</span><a class="btn btn-small" href="https://console.x.ai/" target="_blank" rel="noopener">Get a key ↗</a></div>
         <div class="card card-static"><strong>Pollinations</strong><span>Pixie's free no-key brain. A key raises limits.</span><a class="btn btn-small" href="https://enter.pollinations.ai/" target="_blank" rel="noopener">Get a key ↗</a></div>
       </div>
-
-      <h2>Local key manager</h2>
-      <div class="note note-warn"><p>Keys are stored only in this browser (localStorage), shown masked, and never sent anywhere by this page. Don't save keys on a shared computer. Never paste a key into chat, a repo, or public site code.</p></div>
+      <h2>Key manager</h2>
+      <div class="note note-warn"><p>Keys are stored only in this browser under your developer account, shown masked, never sent anywhere by this page. Don't save keys on a shared computer. Never paste a key into chat, a repo, or public site code.</p></div>
       <form class="form-grid" id="keyForm" autocomplete="off">
         <label>Label<input id="keyLabel" placeholder="e.g. My Gemini key" maxlength="60"></label>
-        <label>Provider
-          <select id="keyProvider">
-            <option>NVIDIA Build</option><option>Google Gemini</option><option>OpenAI</option>
-            <option>xAI Grok</option><option>Pollinations</option><option>Other</option>
-          </select>
-        </label>
+        <label>Provider<select id="keyProvider"><option>NVIDIA Build</option><option>Google Gemini</option><option>OpenAI</option><option>xAI Grok</option><option>Pollinations</option><option>Other</option></select></label>
         <label class="span2">Key<input id="keyValue" type="password" placeholder="Paste key — it stays in this browser" autocomplete="off"></label>
-        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Save key locally</button></div>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Save key</button></div>
       </form>
       <ul class="key-list" id="keyList"></ul>
       <p class="muted" id="keyEmpty">No keys saved yet.</p>
     </section>
 
-    <!-- PROJECTS -->
-    <section class="panel" data-panel="projects" hidden>
-      <h1>Projects</h1>
-      <p class="lede">The XTT family. Status checks run from your browser — a site can be up even if your network or CORS says otherwise, so results are labelled honestly.</p>
-      <div class="btn-row"><button class="btn btn-primary" id="checkAllBtn" type="button">Check all statuses</button></div>
-      <ul class="project-list" id="projectList"></ul>
+    <section class="panel" data-panel="embed" hidden>
+      <h1>XTTCHAT Embed</h1>
+      <p class="lede">Add XTTCHAT to your site. Pick a style, copy the snippet.</p>
+      <form class="form-grid" id="embedForm">
+        <label>Style<select id="embedStyle"><option value="button">Button</option><option value="card">Card</option><option value="iframe">Embedded frame</option></select></label>
+        <label>Button text<input id="embedText" value="Chat on XTTCHAT" maxlength="40"></label>
+        <label>Accent color<input id="embedColor" type="color" value="#6f5fe0"></label>
+        <label>Frame height (px)<input id="embedHeight" type="number" min="300" max="900" value="560"></label>
+      </form>
+      <h2>Snippet</h2>
+      <pre class="result" id="embedOut"></pre>
+      <div class="btn-row"><button class="btn btn-primary" data-copy="embedOut" type="button">Copy snippet</button>
+      <a class="btn" href="https://chat.xtt.one/" target="_blank" rel="noopener">Open XTTCHAT ↗</a></div>
+      <p class="muted">Note: if XTTCHAT refuses framing in some browsers, the button/card styles always work.</p>
     </section>
 
-    <!-- DOWNLOADS -->
-    <section class="panel" data-panel="downloads" hidden>
-      <h1>Downloads / Install IDs</h1>
-      <p class="lede">Generate literal install slugs for <a href="https://download.xtt.one/" target="_blank" rel="noopener">download.xtt.one</a>, in Milán's format: <code>download.xtt.one/install/?id=#57044% [LAUNCHER]/release=android</code></p>
-      <form class="form-grid" id="installForm" autocomplete="off">
-        <label>Preset
-          <select id="installPreset">
-            <option value="57044|LAUNCHER|android">XTT Launcher (Android)</option>
-            <option value="57045|WINDOWS LAUNCHER|windows">XTT Launcher (Windows)</option>
-            <option value="57002|PAPER CLASH|android">Paper Clash</option>
-            <option value="57025|PAPER CLASH LITE|android">Paper Clash LITE</option>
-            <option value="57001|XTT App|android">XTT App (Android)</option>
-            <option value="57001|XTT App|windows">XTT App (Windows)</option>
-            <option value="57062|XTTSEARCH|web">XTT Search</option>
-            <option value="custom">Custom…</option>
+    <section class="panel" data-panel="docstemplate" hidden>
+      <h1>Docs Article Template</h1>
+      <p class="lede">Generate an article in the XTT Docs format, then send it in via a support ticket or email.</p>
+      <form class="form-grid" id="docsForm">
+        <label>Article title<input id="docsTitle" value="My Article" maxlength="80"></label>
+        <label>Slug<input id="docsSlug" value="my-article" maxlength="60"></label>
+        <label class="span2">Summary<input id="docsSummary" maxlength="160" placeholder="One sentence readers see in search"></label>
+        <label class="span2">Body (one paragraph per line, ## for headings)<textarea id="docsBody" rows="7">## Getting started
+Write something helpful here.
+## Details
+More detail here.</textarea></label>
+      </form>
+      <h2>Generated article (JSON)</h2>
+      <pre class="result" id="docsOut"></pre>
+      <div class="btn-row"><button class="btn btn-primary" data-copy="docsOut" type="button">Copy JSON</button>
+      <button class="btn" id="docsDownload" type="button">Download .json</button>
+      <a class="btn" href="https://docs.xtt.one/index/" target="_blank" rel="noopener">Open XTT Docs ↗</a></div>
+    </section>
+
+    <section class="panel" data-panel="gamesubmit" hidden>
+      <h1>Submit a Game</h1>
+      <p class="lede">Community games for XTTPLAY. Fill this in, then send it in via a support ticket — a human reviews every game.</p>
+      <div class="note"><p>Rules: free to play, no fake multiplayer or bots pretending to be people, no stolen assets, works in a browser or as a download you host. XTTPLAY stays free forever.</p></div>
+      <form class="form-grid" id="gameForm">
+        <label>Game title<input id="gameTitle" maxlength="60" required></label>
+        <label>Genre<select id="gameGenre"><option>Arcade</option><option>Puzzle</option><option>Action</option><option>Racing</option><option>Strategy</option><option>Idle / clicker</option><option>Other</option></select></label>
+        <label>Play URL<input id="gameUrl" placeholder="https://…" required></label>
+        <label>Platforms<select id="gamePlatforms"><option>Web</option><option>Web + Android</option><option>Android</option><option>Windows</option><option>All</option></select></label>
+        <label>Multiplayer<select id="gameMulti"><option>Single player</option><option>Real multiplayer</option><option>Local multiplayer</option></select></label>
+        <label>Your developer name<input id="gameDev" maxlength="60"></label>
+        <label class="span2">Description<textarea id="gameDesc" rows="4" maxlength="600" required></textarea></label>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Prepare submission</button></div>
+      </form>
+      <pre class="result" id="gameOut">Your submission summary will appear here.</pre>
+      <div class="btn-row"><button class="btn" data-copy="gameOut" type="button">Copy summary</button>
+      <a class="btn" href="#support">Send via support ticket</a></div>
+    </section>
+
+    <section class="panel" data-panel="manifest" hidden>
+      <h1>App Manifest Generator</h1>
+      <p class="lede">Describe your app once — get a clean JSON manifest you can ship with it or send to XTT.</p>
+      <form class="form-grid" id="manifestForm">
+        <label>App name<input id="mfName" value="My App" maxlength="60"></label>
+        <label>Version<input id="mfVersion" value="1.0.0" maxlength="20"></label>
+        <label>Developer<input id="mfDev" maxlength="60"></label>
+        <label>Platform<select id="mfPlatform"><option>web</option><option>android</option><option>windows</option><option>multi</option></select></label>
+        <label>Homepage URL<input id="mfHome" placeholder="https://…"></label>
+        <label>Download URL<input id="mfDownload" placeholder="https://…"></label>
+        <label>Theme color<input id="mfColor" type="color" value="#191919"></label>
+        <label>Free forever?<select id="mfFree"><option value="true">Yes</option><option value="false">No</option></select></label>
+        <label class="span2">Description<textarea id="mfDesc" rows="3" maxlength="400"></textarea></label>
+      </form>
+      <pre class="result" id="manifestOut"></pre>
+      <div class="btn-row"><button class="btn btn-primary" data-copy="manifestOut" type="button">Copy manifest</button>
+      <button class="btn" id="manifestDownload" type="button">Download manifest.json</button></div>
+    </section>
+
+    <section class="panel" data-panel="deeplink" hidden>
+      <h1>Link Builder</h1>
+      <p class="lede">Build public XTT links anyone can share — searches, Pixie questions, docs articles, downloads and games.</p>
+      <form class="form-grid" id="linkForm">
+        <label>Link type
+          <select id="linkType">
+            <option value="search">XTT Search query</option>
+            <option value="pixie">Ask Pixie</option>
+            <option value="docs">Docs article</option>
+            <option value="download">Downloads page</option>
+            <option value="play">XTTPLAY</option>
+            <option value="chat">XTTCHAT</option>
+            <option value="home">xtt.one home</option>
           </select>
         </label>
-        <label>Release
-          <select id="installRelease"><option>android</option><option>windows</option><option>web</option></select>
-        </label>
-        <label>ID (5 digits)<input id="installId" inputmode="numeric" maxlength="5" value="57044"></label>
-        <label>Name in brackets<input id="installName" maxlength="40" value="LAUNCHER"></label>
+        <label>Query / article slug<input id="linkValue" value="Paper Clash" maxlength="120"></label>
       </form>
-      <h2>Literal slug</h2>
-      <div class="output-row"><code class="output" id="installLiteral"></code><button class="btn btn-small" data-copy="installLiteral" type="button">Copy</button></div>
-      <h2>Encoded URL (safe to share anywhere)</h2>
-      <div class="output-row"><code class="output" id="installEncoded"></code><button class="btn btn-small" data-copy="installEncoded" type="button">Copy</button><a class="btn btn-small" id="installOpen" target="_blank" rel="noopener">Open ↗</a></div>
-      <p class="muted">The literal form contains a <code>#</code> and a space on purpose — the install page recombines them. Use the encoded form in places that mangle special characters.</p>
+      <div class="output-row"><code class="output" id="linkOut"></code><button class="btn btn-small" data-copy="linkOut" type="button">Copy</button><a class="btn btn-small" id="linkOpen" target="_blank" rel="noopener">Open ↗</a></div>
+      <p class="muted">Launcher users: public downloads live at <a href="https://download.xtt.one/" target="_blank" rel="noopener">download.xtt.one</a> — link there and the XTT Launcher handles the rest.</p>
     </section>
 
-    <!-- DOCS -->
-    <section class="panel" data-panel="docs" hidden>
-      <h1>Docs</h1>
-      <p class="lede">Guides live on <a href="https://docs.xtt.one/index/" target="_blank" rel="noopener">docs.xtt.one</a>. Start here:</p>
-      <div class="cards">
-        <a class="card card-link" href="https://docs.xtt.one/articles/?id=getting-started/direct:stormy" target="_blank" rel="noopener"><strong>Getting Started</strong><span>What XTT is and where everything lives.</span></a>
-        <a class="card card-link" href="https://docs.xtt.one/articles/?id=direct57/direct:stormy" target="_blank" rel="noopener"><strong>direct57</strong><span>The internal redirect link system.</span></a>
-        <a class="card card-link" href="https://docs.xtt.one/articles/?id=xttchat/direct:stormy" target="_blank" rel="noopener"><strong>XTTCHAT</strong><span>Chat, free forever.</span></a>
-        <a class="card card-link" href="https://docs.xtt.one/articles/?id=xttplay/direct:stormy" target="_blank" rel="noopener"><strong>XTTPLAY</strong><span>Games, including Paper Clash.</span></a>
-        <a class="card card-link" href="https://docs.xtt.one/articles/?id=xttcreate/direct:stormy" target="_blank" rel="noopener"><strong>XTTCREATE</strong><span>The coming-soon creator tool.</span></a>
-        <a class="card card-link" href="https://search.xtt.one/pixie/" target="_blank" rel="noopener"><strong>Pixie</strong><span>XTT Search's AI — bring your own key.</span></a>
-      </div>
+    <section class="panel" data-panel="bang" hidden>
+      <h1>Search Bang Creator</h1>
+      <p class="lede">Design a bang shortcut for XTT Search and test the URL it produces. Saved bangs live in your account here; send the good ones in via support.</p>
+      <form class="form-grid" id="bangForm">
+        <label>Bang (without !)<input id="bangName" value="wiki" maxlength="20"></label>
+        <label>Site name<input id="bangSite" value="Wikipedia" maxlength="40"></label>
+        <label class="span2">Search URL template — use {query}<input id="bangTemplate" value="https://en.wikipedia.org/wiki/Special:Search?search={query}"></label>
+        <label class="span2">Test query<input id="bangTest" value="Paper Clash"></label>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Save bang</button></div>
+      </form>
+      <div class="output-row"><code class="output" id="bangOut"></code><button class="btn btn-small" data-copy="bangOut" type="button">Copy test URL</button></div>
+      <ul class="key-list" id="bangList"></ul>
+      <p class="muted" id="bangEmpty">No custom bangs saved yet.</p>
     </section>
 
-    <!-- WEBHOOKS -->
     <section class="panel" data-panel="webhooks" hidden>
       <h1>Webhook Tester</h1>
-      <p class="lede">Send a request straight from your browser. If the target doesn't allow CORS, the browser will block reading the response — that's the target's rule, not a bug here.</p>
+      <p class="lede">Send a request straight from your browser. CORS rules of the target apply.</p>
       <form class="form-grid" id="webhookForm" autocomplete="off">
         <label class="span2">URL<input id="whUrl" placeholder="https://example.com/webhook" inputmode="url"></label>
         <label>Method<select id="whMethod"><option>POST</option><option>GET</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></label>
@@ -167,7 +392,6 @@
       <pre class="result" id="whResult" aria-live="polite">Response will appear here.</pre>
     </section>
 
-    <!-- JSON -->
     <section class="panel" data-panel="json" hidden>
       <h1>JSON Formatter</h1>
       <label class="block">Input<textarea id="jsonInput" rows="10" placeholder='{"hello":"xtt","free":true}'></textarea></label>
@@ -180,7 +404,6 @@
       <pre class="result" id="jsonOutput" aria-live="polite">Output will appear here.</pre>
     </section>
 
-    <!-- BASE64 -->
     <section class="panel" data-panel="base64" hidden>
       <h1>Base64</h1>
       <p class="lede">UTF-8 safe encode / decode, entirely local.</p>
@@ -193,7 +416,6 @@
       <pre class="result" id="b64Output" aria-live="polite">Output will appear here.</pre>
     </section>
 
-    <!-- UUID -->
     <section class="panel" data-panel="uuid" hidden>
       <h1>UUID Generator</h1>
       <p class="lede">Version 4 UUIDs from your browser's crypto RNG.</p>
@@ -201,14 +423,11 @@
         <label>How many<input id="uuidCount" type="number" min="1" max="100" value="5"></label>
         <label>Uppercase<select id="uuidUpper"><option value="no">No</option><option value="yes">Yes</option></select></label>
       </div>
-      <div class="btn-row">
-        <button class="btn btn-primary" id="uuidGen" type="button">Generate</button>
-        <button class="btn" data-copy="uuidOutput" type="button">Copy all</button>
-      </div>
+      <div class="btn-row"><button class="btn btn-primary" id="uuidGen" type="button">Generate</button>
+      <button class="btn" data-copy="uuidOutput" type="button">Copy all</button></div>
       <pre class="result" id="uuidOutput" aria-live="polite">UUIDs will appear here.</pre>
     </section>
 
-    <!-- COLOR -->
     <section class="panel" data-panel="color" hidden>
       <h1>Color Picker</h1>
       <p class="lede">Classic XTT Grey is <code>#191919</code>. Start there, wander off.</p>
@@ -222,11 +441,10 @@
       <p class="muted" id="contrastNote"></p>
     </section>
 
-    <!-- REGEX -->
     <section class="panel" data-panel="regex" hidden>
       <h1>Regex Tester</h1>
       <form class="form-grid" id="regexForm" autocomplete="off">
-        <label class="span2">Pattern<input id="regexPattern" placeholder="xtt|paper clash" value="xtt"></label>
+        <label class="span2">Pattern<input id="regexPattern" value="xtt"></label>
         <label>Flags<input id="regexFlags" value="gi" maxlength="8"></label>
         <label>Matches<span class="stat-inline" id="regexCount">0</span></label>
         <label class="span2">Test text<textarea id="regexText" rows="6">XTT is free forever. Paper Clash runs on xtt.one.</textarea></label>
@@ -234,22 +452,20 @@
       <pre class="result" id="regexOutput" aria-live="polite">Matches will appear here.</pre>
     </section>
 
-    <!-- DNS -->
     <section class="panel" data-panel="dns" hidden>
       <h1>DNS Lookup</h1>
-      <p class="lede">DNS-over-HTTPS via Cloudflare's public resolver, called directly from your browser.</p>
+      <p class="lede">DNS-over-HTTPS via Cloudflare's public resolver, from your browser.</p>
       <form class="form-grid" id="dnsForm" autocomplete="off">
-        <label>Hostname<input id="dnsName" value="xtt.one" placeholder="example.com"></label>
+        <label>Hostname<input id="dnsName" value="xtt.one"></label>
         <label>Type<select id="dnsType"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>TXT</option><option>NS</option></select></label>
         <div class="btn-row span2"><button class="btn btn-primary" type="submit">Look up</button></div>
       </form>
       <pre class="result" id="dnsResult" aria-live="polite">Records will appear here.</pre>
     </section>
 
-    <!-- HTTP -->
     <section class="panel" data-panel="http" hidden>
       <h1>HTTP Checker</h1>
-      <p class="lede">Checks reachability and response time from your browser. Exact status codes are only visible when the site allows CORS — otherwise you'll get an honest “reachable (opaque)”.</p>
+      <p class="lede">Reachability + response time from your browser, honest about CORS opacity.</p>
       <form class="form-grid" id="httpForm" autocomplete="off">
         <label class="span2">URL<input id="httpUrl" value="https://xtt.one/" inputmode="url"></label>
         <div class="btn-row span2"><button class="btn btn-primary" type="submit">Check</button></div>
@@ -257,10 +473,9 @@
       <pre class="result" id="httpResult" aria-live="polite">Result will appear here.</pre>
     </section>
 
-    <!-- CONSOLE -->
     <section class="panel" data-panel="console" hidden>
       <h1>Console / Logs</h1>
-      <p class="lede">Local log of what you do in this portal, plus a tiny command line. Type <code>help</code>.</p>
+      <p class="lede">Your local portal log plus a tiny command line. Type <code>help</code>.</p>
       <pre class="result console-out" id="consoleOut" aria-live="polite"></pre>
       <form class="console-form" id="consoleForm" autocomplete="off">
         <span aria-hidden="true">&gt;</span>
@@ -273,14 +488,35 @@
       </div>
     </section>
 
+    <section class="panel" data-panel="settings" hidden>
+      <h1>Settings</h1>
+      <h2>Preferences</h2>
+      <form class="form-grid" id="settingsForm">
+        <label>Clock format<select id="setClock"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>
+        <label>Clock timezone<select id="setTz"><option value="bucharest">Europe/Bucharest + local</option><option value="local">Local only</option><option value="bucharest-only">Europe/Bucharest only</option></select></label>
+        <label>Accent<select id="setAccent"><option value="#9b8cff">XTT violet</option><option value="#ff8fb2">Sunset pink</option><option value="#6ee7ff">Ice blue</option><option value="#4ade80">Mint</option><option value="#fbbf24">Amber</option></select></label>
+        <label>Reduce motion<select id="setMotion"><option value="auto">Auto</option><option value="reduce">Reduce</option></select></label>
+        <div class="btn-row span2"><button class="btn btn-primary" type="submit">Save settings</button></div>
+      </form>
+      <h2>Account data</h2>
+      <p class="muted">Export everything (account, projects, tickets, bangs, settings — API keys are <strong>not</strong> included) or import it on another browser.</p>
+      <div class="btn-row">
+        <button class="btn" id="exportBtn" type="button">Export account file</button>
+        <label class="btn file-btn">Import account file<input id="importFile" type="file" accept=".json,application/json" hidden></label>
+      </div>
+      <h2>Danger zone</h2>
+      <div class="note note-warn"><p>Deleting your developer account removes it and its local data from this browser. There is no server copy to recover.</p></div>
+      <div class="btn-row"><button class="btn btn-danger" id="deleteAccountBtn" type="button">Delete developer account</button></div>
+    </section>
+
     <footer class="foot">
       <span>XTTDEVELOPER · free forever</span>
-      <span class="muted">Static site · runs in your browser · nothing sent to XTT</span>
+      <span class="muted">Registered developers only · account stored in your browser</span>
     </footer>
   </main>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<script src="/assets/js/app.js?v=1"></script>
+<script src="/assets/js/app.js?v=2"></script>
 </body>
 </html>

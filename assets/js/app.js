@@ -1,491 +1,612 @@
 "use strict";
-/* XTT Developer Portal — everything runs in your browser.
-   No backend, no tracking. Keys/logs live in localStorage only. */
+/* XTT Developer Portal — registered developer account required.
+   Honest local: account + data live in this browser's localStorage.
+   Passwords salted + PBKDF2-HMAC-SHA-256 (120k iterations), never sent. */
+const $=(s,r)=>(r||document).querySelector(s), $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}},
+ set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast("Storage blocked by browser")}},
+ del(k){try{localStorage.removeItem(k)}catch(e){}}};
+let toastTimer=null;
+function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2600)}
+async function copyText(text,label){try{await navigator.clipboard.writeText(text);toast((label||"Copied")+" ✓");log("copy",label||"text copied")}catch(e){toast("Copy failed — select and copy manually")}}
+function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"text/plain"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 
-const $ = (s, r) => (r || document).querySelector(s);
-const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/* ---------- accounts ---------- */
+const ACCOUNTS="xttdev.accounts.v1", SESSION="xttdev.session.v1", ITER=120000;
+const enc=new TextEncoder();
+const toB64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const fromB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const newSalt=()=>toB64(crypto.getRandomValues(new Uint8Array(16)));
+async function hashPassword(pw,saltB64){
+  const key=await crypto.subtle.importKey("raw",enc.encode(pw),"PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64(saltB64),iterations:ITER},key,256);
+  return toB64(bits);
+}
+const loadAccounts=()=>store.get(ACCOUNTS,{});
+let currentUser=null;
+const userKey=kind=>"xttdev."+kind+"."+currentUser;
+const loadUser=(kind,d)=>store.get(userKey(kind),d);
+const saveUser=(kind,v)=>store.set(userKey(kind),v);
+function account(){return loadAccounts()[currentUser]||null}
+function saveAccount(patch){const all=loadAccounts();all[currentUser]={...all[currentUser],...patch};store.set(ACCOUNTS,all)}
+function log(kind,msg){
+  if(!currentUser)return;
+  const logs=loadUser("logs",[]);logs.push({t:new Date().toISOString(),kind,msg:String(msg)});
+  while(logs.length>500)logs.shift();saveUser("logs",logs);renderLogs();renderStats();
+}
+function renderLogs(){
+  const out=$("#consoleOut");if(!out||!currentUser)return;
+  const logs=loadUser("logs",[]);
+  out.textContent=logs.length?logs.map(l=>"["+l.t.slice(0,10)+" "+l.t.slice(11,19)+"] "+l.kind+"  "+l.msg).join("\n")
+    :"No log entries yet. Use a tool and it will show up here.";
+  out.scrollTop=out.scrollHeight;
+}
 
-/* ---------- toast ---------- */
-let toastTimer = null;
-function toast(msg) {
-  const t = $("#toast");
-  t.textContent = msg;
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 2400);
+/* ---------- clock: real time, Europe/Bucharest + local ---------- */
+function settings(){const d={clock:"24",tz:"bucharest",accent:"#9b8cff",motion:"auto"};
+  return currentUser?{...d,...loadUser("settings",{})}:d}
+function fmtTime(d,tz,h12){
+  try{return new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:h12,timeZone:tz||undefined}).format(d)}
+  catch(e){return d.toLocaleTimeString()}
 }
-async function copyText(text, label) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast((label || "Copied") + " ✓");
-    log("copy", label || "text copied");
-  } catch (e) {
-    toast("Copy failed — select and copy manually");
-  }
+function tickClock(){
+  const d=new Date(),s=settings(),h12=s.clock==="12";
+  const buch=fmtTime(d,"Europe/Bucharest",h12), local=fmtTime(d,null,h12);
+  const date=new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",month:"short",year:"numeric",timeZone:"Europe/Bucharest"}).format(d);
+  if(s.tz==="local"){$("#clockMain").textContent=local;$("#clockSub").textContent=date+" · local";}
+  else if(s.tz==="bucharest-only"){$("#clockMain").textContent=buch;$("#clockSub").textContent=date+" · Bucharest";}
+  else{$("#clockMain").textContent=buch;$("#clockSub").textContent=date+" · Bucharest · local "+local;}
 }
-$$("[data-copy]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const el = document.getElementById(btn.dataset.copy);
-    if (el) copyText(el.textContent.trim(), "Copied");
-  });
+tickClock();setInterval(tickClock,250);
+
+/* ---------- auth gate ---------- */
+function showAuth(){$("#authWrap").hidden=false;$("#layout").hidden=true;$("#logoutBtn").hidden=true;$("#menuBtn").style.visibility="hidden"}
+function showApp(){
+  $("#authWrap").hidden=true;$("#layout").hidden=false;$("#logoutBtn").hidden=false;$("#menuBtn").style.visibility="";
+  applySettings();renderIdentity();renderAll();route();
+}
+$("#tabLogin").addEventListener("click",()=>setTab(true));
+$("#tabRegister").addEventListener("click",()=>setTab(false));
+function setTab(login){
+  $("#tabLogin").classList.toggle("active",login);$("#tabRegister").classList.toggle("active",!login);
+  $("#loginForm").hidden=!login;$("#registerForm").hidden=login;
+}
+$("#registerForm").addEventListener("submit",async e=>{
+  e.preventDefault();const err=$("#regError");err.textContent="";
+  const user=$("#regUser").value.trim().toLowerCase(),email=$("#regEmail").value.trim(),pass=$("#regPass").value;
+  if(!/^[a-z0-9_.-]{3,30}$/.test(user)){err.textContent="Username: 3-30 characters, letters/numbers/._- only.";return}
+  if(pass!==$("#regPass2").value){err.textContent="Passwords do not match.";return}
+  const all=loadAccounts();
+  if(all[user]){err.textContent="That username is already registered in this browser. Log in instead.";return}
+  if(Object.values(all).some(a=>a.email.toLowerCase()===email.toLowerCase())){err.textContent="That email is already registered in this browser.";return}
+  const salt=newSalt();
+  all[user]={username:user,email,display:$("#regDisplay").value.trim()||user,
+    company:$("#regCompany").value.trim(),role:$("#regRole").value,interest:$("#regInterest").value,
+    website:"",bio:"",color:"#6f5fe0",created:new Date().toISOString(),salt,hash:await hashPassword(pass,salt)};
+  store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);
+  showApp();log("account","developer account registered");toast("Welcome to XTT Developer ✓");
 });
-
-/* ---------- local log ---------- */
-const LOG_KEY = "xttdev.logs.v1";
-function loadLogs() {
-  try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch (e) { return []; }
-}
-function log(kind, msg) {
-  const logs = loadLogs();
-  logs.push({ t: new Date().toISOString(), kind, msg: String(msg) });
-  while (logs.length > 300) logs.shift();
-  try { localStorage.setItem(LOG_KEY, JSON.stringify(logs)); } catch (e) { /* storage full/blocked */ }
-  renderLogs();
-  const s = $("#statLogs"); if (s) s.textContent = logs.length;
-}
-function renderLogs() {
-  const out = $("#consoleOut");
-  if (!out) return;
-  const logs = loadLogs();
-  out.textContent = logs.length
-    ? logs.map((l) => "[" + l.t.slice(11, 19) + "] " + l.kind + "  " + l.msg).join("\n")
-    : "No log entries yet. Use a tool and it will show up here.";
-  out.scrollTop = out.scrollHeight;
-}
+$("#loginForm").addEventListener("submit",async e=>{
+  e.preventDefault();const err=$("#loginError");err.textContent="";
+  const user=$("#loginUser").value.trim().toLowerCase(),acc=loadAccounts()[user];
+  if(!acc){err.textContent="No developer account with that username in this browser. Register first.";return}
+  if(await hashPassword($("#loginPass").value,acc.salt)!==acc.hash){err.textContent="Wrong password.";return}
+  currentUser=user;store.set(SESSION,user);showApp();log("account","logged in");toast("Welcome back ✓");
+});
+$("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);showAuth();setTab(true)});
 
 /* ---------- routing ---------- */
-const ROUTES = ["overview", "keys", "projects", "downloads", "docs", "webhooks",
-  "json", "base64", "uuid", "color", "regex", "dns", "http", "console"];
-function route() {
-  let name = (location.hash || "#overview").slice(1).toLowerCase();
-  if (!ROUTES.includes(name)) name = "overview";
-  $$("[data-panel]").forEach((p) => { p.hidden = p.dataset.panel !== name; });
-  $$("#sideNav a").forEach((a) => a.classList.toggle("active", a.dataset.route === name));
-  document.title = name === "overview" ? "XTT Developer Portal"
-    : name[0].toUpperCase() + name.slice(1) + " · XTT Developer";
-  closeSidebar();
-  window.scrollTo(0, 0);
+const ROUTES=["overview","profile","projects","analytics","status","changelog","support","api","keys","embed",
+ "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid","color","regex","dns","http","console","settings"];
+const TITLES={api:"API Documentation",docstemplate:"Docs Template",gamesubmit:"Submit a Game",deeplink:"Link Builder",bang:"Bang Creator",http:"HTTP Checker",dns:"DNS Lookup",uuid:"UUID Generator",json:"JSON Formatter"};
+function route(){
+  if(!currentUser)return;
+  let name=(location.hash||"#overview").slice(1).toLowerCase();
+  if(!ROUTES.includes(name))name="overview";
+  $$("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==name);
+  $$("#sideNav a").forEach(a=>a.classList.toggle("active",a.dataset.route===name));
+  document.title=name==="overview"?"XTT Developer Portal":(TITLES[name]||name[0].toUpperCase()+name.slice(1))+" · XTT Developer";
+  if(name==="analytics")renderAnalytics();
+  if(name==="overview")renderStats();
+  closeSidebar();window.scrollTo(0,0);
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange",route);
+const sidebar=$("#sidebar"),scrim=$("#scrim"),menuBtn=$("#menuBtn");
+function closeSidebar(){sidebar.classList.remove("open");scrim.hidden=true;menuBtn.setAttribute("aria-expanded","false")}
+menuBtn.addEventListener("click",()=>{const o=sidebar.classList.toggle("open");scrim.hidden=!o;menuBtn.setAttribute("aria-expanded",String(o))});
+scrim.addEventListener("click",closeSidebar);
+$$("[data-copy]").forEach(b=>b.addEventListener("click",()=>{
+  const el=document.getElementById(b.dataset.copy);if(el)copyText(el.textContent.trim(),"Copied");
+}));
 
-/* ---------- sidebar (mobile) ---------- */
-const sidebar = $("#sidebar"), scrim = $("#scrim"), menuBtn = $("#menuBtn");
-function closeSidebar() {
-  sidebar.classList.remove("open");
-  scrim.hidden = true;
-  menuBtn.setAttribute("aria-expanded", "false");
+/* ---------- identity / profile / settings ---------- */
+function initials(name){return (name||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase()||"?"}
+function renderIdentity(){
+  const a=account();if(!a)return;
+  $("#devName").textContent=a.display;$("#devHandle").textContent="@"+a.username;
+  $("#welcomeName").textContent=a.display;
+  for(const id of["#devAvatar","#profileAvatar"]){const el=$(id);el.textContent=initials(a.display);el.style.background=a.color||"#6f5fe0"}
+  $("#profileDisplay").textContent=a.display;
+  $("#profileMeta").textContent="@"+a.username+" · "+a.role+(a.company?" · "+a.company:"")+
+    " · developer since "+a.created.slice(0,10)+(a.bio?" — "+a.bio:"");
+  $("#profDisplay").value=a.display;$("#profEmail").value=a.email;$("#profCompany").value=a.company||"";
+  $("#profWebsite").value=a.website||"";$("#profRole").value=a.role;$("#profColor").value=a.color||"#6f5fe0";
+  $("#profBio").value=a.bio||"";
+  if(!$("#mfDev").value)$("#mfDev").value=a.company||a.display;
+  if(!$("#gameDev").value)$("#gameDev").value=a.company||a.display;
 }
-menuBtn.addEventListener("click", () => {
-  const open = sidebar.classList.toggle("open");
-  scrim.hidden = !open;
-  menuBtn.setAttribute("aria-expanded", String(open));
+$("#profileForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  saveAccount({display:$("#profDisplay").value.trim()||currentUser,email:$("#profEmail").value.trim(),
+    company:$("#profCompany").value.trim(),website:$("#profWebsite").value.trim(),
+    role:$("#profRole").value,color:$("#profColor").value,bio:$("#profBio").value.trim()});
+  renderIdentity();log("profile","profile updated");toast("Profile saved ✓");
 });
-scrim.addEventListener("click", closeSidebar);
+$("#passForm").addEventListener("submit",async e=>{
+  e.preventDefault();const a=account();
+  if(await hashPassword($("#passCurrent").value,a.salt)!==a.hash){toast("Current password is wrong");return}
+  const salt=newSalt();saveAccount({salt,hash:await hashPassword($("#passNew").value,salt)});
+  e.target.reset();log("account","password changed");toast("Password changed ✓");
+});
+function applySettings(){
+  const s=settings();
+  document.documentElement.style.setProperty("--accent",s.accent);
+  document.body.classList.toggle("reduce-motion",s.motion==="reduce");
+  $("#setClock").value=s.clock;$("#setTz").value=s.tz;$("#setAccent").value=s.accent;$("#setMotion").value=s.motion;
+  tickClock();
+}
+$("#settingsForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  saveUser("settings",{clock:$("#setClock").value,tz:$("#setTz").value,accent:$("#setAccent").value,motion:$("#setMotion").value});
+  applySettings();log("settings","settings saved");toast("Settings saved ✓");
+});
+$("#exportBtn").addEventListener("click",()=>{
+  const a=account();if(!a)return;
+  const data={format:"xtt-developer-account",version:1,exported:new Date().toISOString(),
+    account:a,projects:loadUser("projects",[]),tickets:loadUser("tickets",[]),
+    bangs:loadUser("bangs",[]),settings:settings(),logs:loadUser("logs",[])};
+  download(currentUser+".xttdeveloper.json",JSON.stringify(data,null,2),"application/json");
+  log("account","account exported (no API keys included)");
+});
+$("#importFile").addEventListener("change",async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const data=JSON.parse(await f.text());
+    if(data.format!=="xtt-developer-account"||!data.account||!data.account.username)throw new Error("bad format");
+    const user=data.account.username,all=loadAccounts();
+    if(all[user]&&!confirm("Replace the existing local account @"+user+"?"))return;
+    all[user]=data.account;store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);
+    saveUser("projects",data.projects||[]);saveUser("tickets",data.tickets||[]);
+    saveUser("bangs",data.bangs||[]);saveUser("settings",data.settings||{});saveUser("logs",data.logs||[]);
+    showApp();log("account","account imported");toast("Account imported ✓");
+  }catch(err){toast("Import failed: not an XTT developer account file")}
+  e.target.value="";
+});
+$("#deleteAccountBtn").addEventListener("click",()=>{
+  if(prompt("Type your username to delete your developer account:")!==currentUser){toast("Deletion cancelled");return}
+  for(const k of["projects","tickets","bangs","settings","logs","keys"])store.del(userKey(k));
+  const all=loadAccounts();delete all[currentUser];store.set(ACCOUNTS,all);
+  currentUser=null;store.del(SESSION);showAuth();setTab(false);toast("Developer account deleted");
+});
 
-/* ---------- clock ---------- */
-function tickClock() {
-  const d = new Date();
-  $("#clockPill").textContent =
-    String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+/* ---------- stats / analytics ---------- */
+function renderStats(){
+  if(!currentUser)return;
+  $("#statProjects").textContent=loadUser("projects",[]).length;
+  $("#statKeys").textContent=loadUser("keys",[]).length;
+  $("#statTickets").textContent=loadUser("tickets",[]).length;
+  $("#statLogs").textContent=loadUser("logs",[]).length;
 }
-tickClock(); setInterval(tickClock, 20000);
+function bars(el,rows){
+  const max=Math.max(1,...rows.map(r=>r[1]));
+  el.innerHTML=rows.length?rows.map(r=>'<div class="bar-row"><span>'+esc(r[0])+'</span><div class="bar"><i style="width:'+
+    Math.round(r[1]/max*100)+'%"></i></div><strong>'+r[1]+"</strong></div>").join("")
+    :'<p class="muted">Nothing yet — use the portal and this fills in.</p>';
+}
+function renderAnalytics(){
+  const logs=loadUser("logs",[]);
+  $("#anActions").textContent=logs.length;
+  $("#anProjects").textContent=loadUser("projects",[]).length;
+  $("#anKeys").textContent=loadUser("keys",[]).length;
+  $("#anTickets").textContent=loadUser("tickets",[]).length;
+  const byKind={};logs.forEach(l=>byKind[l.kind]=(byKind[l.kind]||0)+1);
+  bars($("#anBars"),Object.entries(byKind).sort((a,b)=>b[1]-a[1]));
+  const days=[];
+  for(let i=6;i>=0;i--){const d=new Date(Date.now()-i*864e5),key=d.toISOString().slice(0,10);
+    days.push([d.toLocaleDateString("en-GB",{weekday:"short"}),logs.filter(l=>l.t.slice(0,10)===key).length]);}
+  bars($("#anDays"),days);
+}
 
-/* ---------- API key manager (localStorage, masked) ---------- */
-const KEYS_KEY = "xttdev.keys.v1";
-function loadKeys() {
-  try { return JSON.parse(localStorage.getItem(KEYS_KEY)) || []; } catch (e) { return []; }
-}
-function saveKeys(keys) {
-  try { localStorage.setItem(KEYS_KEY, JSON.stringify(keys)); } catch (e) { toast("Storage blocked by browser"); }
-}
-const mask = (k) => "••••" + String(k).slice(-4);
-function renderKeys() {
-  const keys = loadKeys();
-  const list = $("#keyList");
-  $("#keyEmpty").hidden = keys.length > 0;
-  $("#statKeys").textContent = keys.length;
-  list.innerHTML = "";
-  keys.forEach((entry, i) => {
-    const li = document.createElement("li");
-    li.className = "key-item";
-    li.innerHTML =
-      '<div class="key-meta"><strong>' + esc(entry.label) + '</strong>' +
-      '<small><span class="tag">' + esc(entry.provider) + '</span> ' +
-      '<span class="key-masked">' + esc(mask(entry.key)) + "</span></small></div>" +
-      '<button class="btn btn-small" data-act="copy" type="button">Copy</button>' +
-      '<button class="btn btn-small" data-act="reveal" type="button">Reveal</button>' +
-      '<button class="btn btn-small btn-danger" data-act="delete" type="button">Delete</button>';
-    li.querySelector('[data-act="copy"]').addEventListener("click", () =>
-      copyText(entry.key, entry.label + " key copied"));
-    const revealBtn = li.querySelector('[data-act="reveal"]');
-    revealBtn.addEventListener("click", () => {
-      const span = li.querySelector(".key-masked");
-      const showing = revealBtn.textContent === "Hide";
-      span.textContent = showing ? mask(entry.key) : entry.key;
-      revealBtn.textContent = showing ? "Reveal" : "Hide";
+/* ---------- projects CRUD ---------- */
+let editingProject=-1;
+function renderProjects(){
+  const list=loadUser("projects",[]),ul=$("#projectList");
+  $("#projectEmpty").hidden=list.length>0;ul.innerHTML="";
+  list.forEach((p,i)=>{
+    const li=document.createElement("li");li.className="key-item";
+    li.innerHTML='<div class="key-meta"><strong>'+esc(p.name)+'</strong><small><span class="tag">'+esc(p.type)+
+      '</span> <span class="tag">'+esc(p.status)+"</span> "+esc(p.desc||"")+
+      (p.url?' · <a href="'+esc(p.url)+'" target="_blank" rel="noopener">'+esc(p.url)+"</a>":"")+"</small></div>"+
+      '<button class="btn btn-small" data-a="edit" type="button">Edit</button>'+
+      '<button class="btn btn-small btn-danger" data-a="del" type="button">Delete</button>';
+    li.querySelector('[data-a="edit"]').addEventListener("click",()=>{
+      editingProject=i;$("#projName").value=p.name;$("#projType").value=p.type;$("#projUrl").value=p.url||"";
+      $("#projStatus").value=p.status;$("#projDesc").value=p.desc||"";
+      $("#projSubmit").textContent="Save changes";$("#projCancel").hidden=false;$("#projName").focus();
     });
-    li.querySelector('[data-act="delete"]').addEventListener("click", () => {
-      const next = loadKeys(); next.splice(i, 1); saveKeys(next); renderKeys();
-      toast("Key deleted"); log("keys", "deleted key: " + entry.label);
+    li.querySelector('[data-a="del"]').addEventListener("click",()=>{
+      if(!confirm("Delete project "+p.name+"?"))return;
+      list.splice(i,1);saveUser("projects",list);renderProjects();renderStats();log("project","deleted "+p.name);
     });
-    list.appendChild(li);
+    ul.appendChild(li);
   });
 }
-$("#keyForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const key = $("#keyValue").value.trim();
-  if (!key) { toast("Paste a key first"); return; }
-  const label = $("#keyLabel").value.trim() || $("#keyProvider").value + " key";
-  const keys = loadKeys();
-  keys.push({ label, provider: $("#keyProvider").value, key, added: new Date().toISOString() });
-  saveKeys(keys);
-  $("#keyValue").value = ""; $("#keyLabel").value = "";
-  renderKeys();
-  toast("Saved locally ✓");
-  log("keys", "saved key: " + label + " (" + mask(key) + ")");
+$("#projCancel").addEventListener("click",()=>{editingProject=-1;$("#projectForm").reset();
+  $("#projSubmit").textContent="Add project";$("#projCancel").hidden=true});
+$("#projectForm").addEventListener("submit",e=>{
+  e.preventDefault();const list=loadUser("projects",[]);
+  const p={name:$("#projName").value.trim(),type:$("#projType").value,url:$("#projUrl").value.trim(),
+    status:$("#projStatus").value,desc:$("#projDesc").value.trim(),updated:new Date().toISOString()};
+  if(editingProject>=0){list[editingProject]={...list[editingProject],...p};log("project","updated "+p.name)}
+  else{list.push({id:Date.now(),created:p.updated,...p});log("project","added "+p.name)}
+  saveUser("projects",list);editingProject=-1;e.target.reset();
+  $("#projSubmit").textContent="Add project";$("#projCancel").hidden=true;
+  renderProjects();renderStats();toast("Project saved ✓");
 });
 
-/* ---------- projects ---------- */
-const PROJECTS = [
-  { name: "XTT (Sunset)", url: "https://xtt.one/", desc: "Main site — XTTCHAT, direct57, XTTCREATE." },
-  { name: "XTT Search + Pixie", url: "https://search.xtt.one/", desc: "Search with no sponsored results, plus Pixie chat." },
-  { name: "XTT Docs", url: "https://docs.xtt.one/index/", desc: "Guides and articles." },
-  { name: "XTT Download", url: "https://download.xtt.one/", desc: "Launcher, Paper Clash and app downloads." },
-  { name: "XTTCHAT", url: "https://chat.xtt.one/", desc: "Chat, free forever." },
-  { name: "XTTPLAY", url: "https://xtt.one/play/", desc: "Games — Paper Clash, Paper.io, Scheduled Scrolling." },
-  { name: "XTT Developer", url: "https://developer.xtt.one/", desc: "This portal." },
-];
-function renderProjects() {
-  const list = $("#projectList");
-  list.innerHTML = "";
-  PROJECTS.forEach((p, i) => {
-    const li = document.createElement("li");
-    li.className = "project-item";
-    li.innerHTML =
-      '<div class="project-meta"><strong>' + esc(p.name) + "</strong>" +
-      "<small>" + esc(p.desc) + "</small>" +
-      '<small><a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.url) + "</a></small></div>" +
-      '<span class="status status-idle" id="projStatus' + i + '">not checked</span>' +
+/* ---------- support tickets ---------- */
+function renderTickets(){
+  const list=loadUser("tickets",[]),ul=$("#ticketList");
+  $("#ticketEmpty").hidden=list.length>0;ul.innerHTML="";
+  list.slice().reverse().forEach(t=>{
+    const li=document.createElement("li");li.className="key-item";
+    li.innerHTML='<div class="key-meta"><strong>#'+t.id+" "+esc(t.subject)+'</strong><small><span class="tag">'+
+      esc(t.cat)+'</span> <span class="tag">'+esc(t.pri)+' priority</span> <span class="tag">'+esc(t.status)+
+      "</span> "+esc(t.created.slice(0,10))+"</small><small>"+esc(t.body)+"</small></div>"+
+      '<button class="btn btn-small" data-a="copy" type="button">Copy</button>'+
+      '<button class="btn btn-small" data-a="toggle" type="button">'+(t.status==="Open"?"Close":"Reopen")+"</button>"+
+      '<button class="btn btn-small btn-danger" data-a="del" type="button">Delete</button>';
+    const real=()=>loadUser("tickets",[]);
+    li.querySelector('[data-a="copy"]').addEventListener("click",()=>
+      copyText("Ticket #"+t.id+" ["+t.cat+"/"+t.pri+"] "+t.subject+"\nFrom: @"+currentUser+"\n\n"+t.body,"Ticket copied"));
+    li.querySelector('[data-a="toggle"]').addEventListener("click",()=>{
+      const all=real(),x=all.find(y=>y.id===t.id);if(x)x.status=x.status==="Open"?"Closed":"Open";
+      saveUser("tickets",all);renderTickets();log("support","ticket #"+t.id+" "+(x?x.status:""));
+    });
+    li.querySelector('[data-a="del"]').addEventListener("click",()=>{
+      saveUser("tickets",real().filter(y=>y.id!==t.id));renderTickets();renderStats();
+    });
+    ul.appendChild(li);
+  });
+}
+$("#ticketForm").addEventListener("submit",e=>{
+  e.preventDefault();const list=loadUser("tickets",[]);
+  const t={id:1000+list.length+Math.floor(Math.random()*90),subject:$("#ticketSubject").value.trim(),
+    cat:$("#ticketCat").value,pri:$("#ticketPri").value,project:$("#ticketProject").value.trim(),
+    body:$("#ticketBody").value.trim(),status:"Open",created:new Date().toISOString()};
+  list.push(t);saveUser("tickets",list);e.target.reset();renderTickets();renderStats();
+  log("support","ticket #"+t.id+" created");toast("Ticket #"+t.id+" created — copy it and send it to XTT ✓");
+});
+
+/* ---------- changelog ---------- */
+const CHANGELOG=[
+ ["2026-12-31","Developer accounts","The portal now requires a registered XTT developer account (local, hashed, exportable)."],
+ ["2026-12-31","More builder tools","API docs, XTTCHAT embed, Docs template, game submission, app manifest, link builder and bang creator."],
+ ["2026-12-31","Pixie bring-your-own-key","NVIDIA Build, Gemini, OpenAI and xAI Grok keys in Pixie, with free-brain fallback."],
+ ["2026-12-31","XTT Search keyword URLs","search.xtt.one/keyword:your+query is the canonical search link."],
+ ["2026-12-28","XTTPLAY + Paper Clash","Community games shelf and real-multiplayer Paper Clash."]];
+function renderChangelog(){
+  $("#changelogList").innerHTML=CHANGELOG.map(c=>'<div class="note" style="margin-bottom:12px"><p><span class="tag">'+
+    c[0]+"</span> <strong>"+esc(c[1])+"</strong></p><p>"+esc(c[2])+"</p></div>").join("");
+}
+
+/* ---------- API docs / link builder / bang ---------- */
+const keywordUrl=q=>"https://search.xtt.one/keyword:"+encodeURIComponent(q.trim()).replace(/%20/g,"+");
+function updateApiSearch(){
+  const url=keywordUrl($("#apiQuery").value||"");
+  $("#apiSearchOut").textContent=url;$("#apiSearchOpen").href=url;
+}
+$("#apiQuery").addEventListener("input",updateApiSearch);
+$("#apiSearchForm").addEventListener("submit",e=>{e.preventDefault();updateApiSearch();log("api","search URL built")});
+function updateLink(){
+  const t=$("#linkType").value,v=$("#linkValue").value.trim();
+  const urls={search:keywordUrl(v),pixie:"https://search.xtt.one/pixie/?q="+encodeURIComponent(v).replace(/%20/g,"+"),
+    docs:"https://docs.xtt.one/articles/?id="+encodeURIComponent(v.toLowerCase().replace(/\s+/g,"-"))+"/direct:stormy",
+    download:"https://download.xtt.one/",play:"https://xtt.one/play/",chat:"https://chat.xtt.one/",home:"https://xtt.one/"};
+  $("#linkOut").textContent=urls[t];$("#linkOpen").href=urls[t];
+  $("#linkValue").disabled=["download","play","chat","home"].includes(t);
+}
+$("#linkType").addEventListener("change",updateLink);
+$("#linkValue").addEventListener("input",updateLink);
+function bangUrl(){return $("#bangTemplate").value.replace("{query}",encodeURIComponent($("#bangTest").value.trim()))}
+function renderBangs(){
+  const list=loadUser("bangs",[]),ul=$("#bangList");
+  $("#bangEmpty").hidden=list.length>0;ul.innerHTML="";
+  list.forEach((b,i)=>{
+    const li=document.createElement("li");li.className="key-item";
+    li.innerHTML='<div class="key-meta"><strong>!'+esc(b.name)+'</strong><small>'+esc(b.site)+" · "+esc(b.template)+"</small></div>"+
+      '<button class="btn btn-small btn-danger" type="button">Delete</button>';
+    li.querySelector("button").addEventListener("click",()=>{
+      list.splice(i,1);saveUser("bangs",list);renderBangs();log("bang","deleted !"+b.name);
+    });
+    ul.appendChild(li);
+  });
+}
+["bangName","bangSite","bangTemplate","bangTest"].forEach(id=>
+  $("#"+id).addEventListener("input",()=>$("#bangOut").textContent=bangUrl()));
+$("#bangForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const name=$("#bangName").value.trim().toLowerCase().replace(/^!/,"");
+  if(!/^[a-z0-9]{1,20}$/.test(name)){toast("Bang: letters/numbers only");return}
+  const list=loadUser("bangs",[]).filter(b=>b.name!==name);
+  list.push({name,site:$("#bangSite").value.trim(),template:$("#bangTemplate").value.trim()});
+  saveUser("bangs",list);renderBangs();log("bang","saved !"+name);toast("Bang !"+name+" saved ✓");
+});
+
+/* ---------- keys ---------- */
+const mask=k=>"••••"+String(k).slice(-4);
+function renderKeys(){
+  const keys=loadUser("keys",[]),ul=$("#keyList");
+  $("#keyEmpty").hidden=keys.length>0;ul.innerHTML="";
+  keys.forEach((entry,i)=>{
+    const li=document.createElement("li");li.className="key-item";
+    li.innerHTML='<div class="key-meta"><strong>'+esc(entry.label)+'</strong><small><span class="tag">'+
+      esc(entry.provider)+'</span> <span class="key-masked">'+esc(mask(entry.key))+"</span></small></div>"+
+      '<button class="btn btn-small" data-a="copy" type="button">Copy</button>'+
+      '<button class="btn btn-small" data-a="reveal" type="button">Reveal</button>'+
+      '<button class="btn btn-small btn-danger" data-a="del" type="button">Delete</button>';
+    li.querySelector('[data-a="copy"]').addEventListener("click",()=>copyText(entry.key,entry.label+" key copied"));
+    li.querySelector('[data-a="reveal"]').addEventListener("click",ev=>{
+      const m=li.querySelector(".key-masked"),shown=m.textContent===entry.key;
+      m.textContent=shown?mask(entry.key):entry.key;ev.target.textContent=shown?"Reveal":"Hide";
+    });
+    li.querySelector('[data-a="del"]').addEventListener("click",()=>{
+      keys.splice(i,1);saveUser("keys",keys);renderKeys();renderStats();log("keys","deleted "+entry.label);
+    });
+    ul.appendChild(li);
+  });
+}
+$("#keyForm").addEventListener("submit",e=>{
+  e.preventDefault();const key=$("#keyValue").value.trim();if(!key)return;
+  const keys=loadUser("keys",[]);
+  keys.push({label:$("#keyLabel").value.trim()||$("#keyProvider").value+" key",
+    provider:$("#keyProvider").value,key,added:new Date().toISOString()});
+  saveUser("keys",keys);e.target.reset();renderKeys();renderStats();
+  log("keys","key saved (masked)");toast("Key saved locally ✓");
+});
+
+/* ---------- embed / docs template / game / manifest ---------- */
+function updateEmbed(){
+  const style=$("#embedStyle").value,text=esc($("#embedText").value||"Chat on XTTCHAT"),
+    color=$("#embedColor").value,h=$("#embedHeight").value||560;
+  $("#embedOut").textContent=
+    style==="iframe"?'<iframe src="https://chat.xtt.one/" title="XTTCHAT" loading="lazy" style="width:100%;height:'+h+'px;border:0;border-radius:16px"></iframe>'
+    :style==="card"?'<a href="https://chat.xtt.one/" target="_blank" rel="noopener" style="display:block;padding:20px;border-radius:16px;background:#191919;color:#fff;font-family:sans-serif;text-decoration:none"><strong>'+text+'</strong><br><span style="opacity:.7">Free forever chat on XTT</span></a>'
+    :'<a href="https://chat.xtt.one/" target="_blank" rel="noopener" style="display:inline-block;padding:12px 22px;border-radius:999px;background:'+color+';color:#fff;font-family:sans-serif;font-weight:600;text-decoration:none">'+text+"</a>";
+}
+["embedStyle","embedText","embedColor","embedHeight"].forEach(id=>$("#"+id).addEventListener("input",updateEmbed));
+function docsJson(){
+  const body=$("#docsBody").value.split("\n").map(s=>s.trim()).filter(Boolean)
+    .map(line=>line.startsWith("## ")?{type:"heading",text:line.slice(3)}:{type:"paragraph",text:line});
+  return JSON.stringify({slug:$("#docsSlug").value.trim().toLowerCase().replace(/\s+/g,"-"),
+    title:$("#docsTitle").value.trim(),summary:$("#docsSummary").value.trim(),
+    author:"@"+(currentUser||"developer"),body},null,2);
+}
+["docsTitle","docsSlug","docsSummary","docsBody"].forEach(id=>
+  $("#"+id).addEventListener("input",()=>$("#docsOut").textContent=docsJson()));
+$("#docsDownload").addEventListener("click",()=>{download(($("#docsSlug").value||"article")+".json",docsJson(),"application/json");log("docs","article template downloaded")});
+$("#gameForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  $("#gameOut").textContent=["XTTPLAY GAME SUBMISSION","Title: "+$("#gameTitle").value.trim(),
+    "Genre: "+$("#gameGenre").value,"Play URL: "+$("#gameUrl").value.trim(),
+    "Platforms: "+$("#gamePlatforms").value,"Multiplayer: "+$("#gameMulti").value,
+    "Developer: "+($("#gameDev").value.trim()||"@"+currentUser),"Developer account: @"+currentUser,
+    "","Description:",""+$("#gameDesc").value.trim()].join("\n");
+  log("games","game submission prepared: "+$("#gameTitle").value.trim());
+  toast("Submission ready — copy it into a support ticket ✓");
+});
+function manifestJson(){
+  return JSON.stringify({name:$("#mfName").value.trim(),version:$("#mfVersion").value.trim(),
+    developer:$("#mfDev").value.trim(),platform:$("#mfPlatform").value,
+    homepage:$("#mfHome").value.trim(),download:$("#mfDownload").value.trim(),
+    themeColor:$("#mfColor").value,freeForever:$("#mfFree").value==="true",
+    description:$("#mfDesc").value.trim()},null,2);
+}
+["mfName","mfVersion","mfDev","mfPlatform","mfHome","mfDownload","mfColor","mfFree","mfDesc"]
+  .forEach(id=>$("#"+id).addEventListener("input",()=>$("#manifestOut").textContent=manifestJson()));
+$("#manifestDownload").addEventListener("click",()=>{download("manifest.json",manifestJson(),"application/json");log("manifest","manifest downloaded")});
+
+/* ---------- status ---------- */
+const SITES=[["XTT Home","https://xtt.one/"],["XTT Search","https://search.xtt.one/"],
+ ["Pixie","https://search.xtt.one/pixie/"],["XTT Docs","https://docs.xtt.one/index/"],
+ ["Downloads","https://download.xtt.one/"],["XTTPLAY","https://xtt.one/play/"],
+ ["Developer Portal","https://developer.xtt.one/"],["Accounts","https://accounts.xtt.one/"]];
+async function probe(url){
+  const t0=performance.now();
+  try{const r=await fetch(url,{cache:"no-store"});return{ok:r.ok,label:"HTTP "+r.status,ms:Math.round(performance.now()-t0)}}
+  catch(e){
+    try{await fetch(url,{mode:"no-cors",cache:"no-store"});
+      return{ok:true,label:"reachable (opaque)",ms:Math.round(performance.now()-t0)}}
+    catch(e2){return{ok:false,label:"unreachable",ms:Math.round(performance.now()-t0)}}
+  }
+}
+function renderStatus(){
+  const ul=$("#statusList");ul.innerHTML="";
+  SITES.forEach(([name,url])=>{
+    const li=document.createElement("li");li.className="project-item";
+    li.innerHTML='<div class="project-meta"><strong>'+esc(name)+'</strong><small><a href="'+url+
+      '" target="_blank" rel="noopener">'+url+'</a></small></div><span class="status status-idle">not checked</span>'+
       '<button class="btn btn-small" type="button">Check</button>';
-    li.querySelector("button").addEventListener("click", () => checkProject(i));
-    list.appendChild(li);
+    li.querySelector("button").addEventListener("click",async()=>{
+      const st=li.querySelector(".status");st.className="status status-wait";st.textContent="checking…";
+      const r=await probe(url);
+      st.className="status "+(r.ok?"status-ok":"status-bad");st.textContent=r.label+" · "+r.ms+" ms";
+      log("status",name+": "+r.label);
+    });
+    ul.appendChild(li);
   });
 }
-async function probe(url) {
-  /* Try a readable CORS request first; fall back to an opaque no-cors
-     request, which can only prove reachability. Honest either way. */
-  const start = performance.now();
-  try {
-    const res = await fetch(url, { method: "GET", cache: "no-store" });
-    return { ok: true, detail: "HTTP " + res.status, ms: Math.round(performance.now() - start) };
-  } catch (e) { /* CORS or network — try opaque */ }
-  try {
-    await fetch(url, { method: "GET", mode: "no-cors", cache: "no-store" });
-    return { ok: true, detail: "reachable (opaque — status hidden by CORS)", ms: Math.round(performance.now() - start) };
-  } catch (e) {
-    return { ok: false, detail: "unreachable from this browser", ms: Math.round(performance.now() - start) };
-  }
-}
-async function checkProject(i) {
-  const el = $("#projStatus" + i);
-  el.className = "status status-wait"; el.textContent = "checking…";
-  const r = await probe(PROJECTS[i].url);
-  el.className = "status " + (r.ok ? "status-ok" : "status-bad");
-  el.textContent = (r.ok ? "● " : "● ") + r.detail + " · " + r.ms + " ms";
-  log("projects", PROJECTS[i].name + ": " + r.detail + " (" + r.ms + " ms)");
-  return r;
-}
-$("#checkAllBtn").addEventListener("click", async () => {
-  for (let i = 0; i < PROJECTS.length; i++) await checkProject(i);
-  toast("Status check done");
-});
+$("#checkAllBtn").addEventListener("click",()=>$$("#statusList button").forEach(b=>b.click()));
 
-/* ---------- install link generator ---------- */
-function updateInstall() {
-  const id = $("#installId").value.replace(/\D/g, "").slice(0, 5) || "00000";
-  const name = ($("#installName").value.trim() || "APP").toUpperCase();
-  const release = $("#installRelease").value;
-  const literal = "https://download.xtt.one/install/?id=#" + id + "% [" + name + "]/release=" + release;
-  const encoded = "https://download.xtt.one/install/?id=%23" + id + "%25%20%5B" +
-    encodeURIComponent(name) + "%5D/release=" + release;
-  $("#installLiteral").textContent = literal;
-  $("#installEncoded").textContent = encoded;
-  $("#installOpen").href = encoded;
-}
-$("#installPreset").addEventListener("change", (e) => {
-  if (e.target.value === "custom") return;
-  const [id, name, release] = e.target.value.split("|");
-  $("#installId").value = id; $("#installName").value = name; $("#installRelease").value = release;
-  updateInstall();
-  log("downloads", "preset: " + name + " / " + release);
-});
-["installId", "installName", "installRelease"].forEach((id) =>
-  document.getElementById(id).addEventListener("input", () => {
-    $("#installPreset").value = "custom"; updateInstall();
-  }));
-updateInstall();
-
-/* ---------- webhook tester ---------- */
-$("#webhookForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const out = $("#whResult");
-  const url = $("#whUrl").value.trim();
-  if (!/^https?:\/\//i.test(url)) { out.textContent = "Enter a full http(s) URL first."; return; }
-  const method = $("#whMethod").value;
-  const headers = {};
-  const type = $("#whType").value.trim();
-  if (type && method !== "GET") headers["Content-Type"] = type;
-  const rawHeaders = $("#whHeaders").value.trim();
-  if (rawHeaders) {
-    try { Object.assign(headers, JSON.parse(rawHeaders)); }
-    catch (err) { out.textContent = "Headers are not valid JSON: " + err.message; return; }
-  }
-  out.textContent = "Sending " + method + " " + url + " …";
-  const start = performance.now();
-  try {
-    const res = await fetch(url, {
-      method, headers,
-      body: method === "GET" || method === "DELETE" ? undefined : $("#whBody").value,
-    });
-    const text = await res.text();
-    out.textContent = method + " " + url + "\n→ HTTP " + res.status + " " + res.statusText +
-      " · " + Math.round(performance.now() - start) + " ms\n\n" +
-      (text.length > 4000 ? text.slice(0, 4000) + "\n…(truncated)" : text || "(empty response body)");
-    log("webhook", method + " " + url + " → " + res.status);
-  } catch (err) {
-    out.textContent = "Request failed: " + err.message +
-      "\n\nMost likely the target does not allow CORS from developer.xtt.one, " +
-      "or it is unreachable. The request may still have arrived — check the receiving end.";
-    log("webhook", method + " " + url + " → failed (" + err.message + ")");
+/* ---------- tools: webhook / json / base64 / uuid ---------- */
+$("#webhookForm").addEventListener("submit",async e=>{
+  e.preventDefault();const out=$("#whResult");out.textContent="Sending…";
+  let headers={"Content-Type":$("#whType").value};
+  try{if($("#whHeaders").value.trim())headers={...headers,...JSON.parse($("#whHeaders").value)}}
+  catch(err){out.textContent="Headers are not valid JSON.";return}
+  const method=$("#whMethod").value,t0=performance.now();
+  try{
+    const r=await fetch($("#whUrl").value.trim(),{method,headers,
+      body:method==="GET"?undefined:$("#whBody").value});
+    out.textContent="HTTP "+r.status+" "+r.statusText+" · "+Math.round(performance.now()-t0)+" ms\n\n"+
+      (await r.text()).slice(0,4000);
+    log("webhook",method+" "+$("#whUrl").value.trim()+" → "+r.status);
+  }catch(err){
+    out.textContent="Request blocked or failed ("+err.message+").\nIf the URL is right, the target probably does not allow CORS from browsers.";
+    log("webhook",method+" failed/blocked");
   }
 });
-
-/* ---------- JSON ---------- */
-function jsonRun(mode) {
-  const out = $("#jsonOutput");
-  try {
-    const parsed = JSON.parse($("#jsonInput").value);
-    if (mode === "format") out.textContent = JSON.stringify(parsed, null, 2);
-    else if (mode === "minify") out.textContent = JSON.stringify(parsed);
-    else out.textContent = "✓ Valid JSON (" + (Array.isArray(parsed) ? "array, " + parsed.length + " items"
-      : typeof parsed === "object" && parsed !== null ? "object, " + Object.keys(parsed).length + " keys"
-      : typeof parsed) + ").";
-    log("json", mode + " ok");
-  } catch (err) {
-    out.textContent = "✗ Invalid JSON: " + err.message;
-    log("json", mode + " failed");
-  }
+function jsonRun(mode){
+  const out=$("#jsonOutput");
+  try{const v=JSON.parse($("#jsonInput").value);
+    out.textContent=mode==="minify"?JSON.stringify(v):JSON.stringify(v,null,2);
+    if(mode==="validate")out.textContent="Valid JSON ✓\n\n"+out.textContent;
+    log("json",mode);
+  }catch(err){out.textContent="Invalid JSON: "+err.message}
 }
-$("#jsonFormat").addEventListener("click", () => jsonRun("format"));
-$("#jsonMinify").addEventListener("click", () => jsonRun("minify"));
-$("#jsonValidate").addEventListener("click", () => jsonRun("validate"));
-
-/* ---------- Base64 (UTF-8 safe) ---------- */
-$("#b64Encode").addEventListener("click", () => {
-  const bytes = new TextEncoder().encode($("#b64Input").value);
-  let bin = ""; bytes.forEach((b) => { bin += String.fromCharCode(b); });
-  $("#b64Output").textContent = btoa(bin);
-  log("base64", "encoded " + bytes.length + " bytes");
+$("#jsonFormat").addEventListener("click",()=>jsonRun("format"));
+$("#jsonMinify").addEventListener("click",()=>jsonRun("minify"));
+$("#jsonValidate").addEventListener("click",()=>jsonRun("validate"));
+$("#b64Encode").addEventListener("click",()=>{
+  try{$("#b64Output").textContent=btoa(String.fromCharCode(...enc.encode($("#b64Input").value)));log("base64","encoded")}
+  catch(e){$("#b64Output").textContent="Encode failed: "+e.message}
 });
-$("#b64Decode").addEventListener("click", () => {
-  try {
-    const bin = atob($("#b64Input").value.trim());
-    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-    $("#b64Output").textContent = new TextDecoder().decode(bytes);
-    log("base64", "decoded ok");
-  } catch (err) {
-    $("#b64Output").textContent = "✗ Not valid Base64: " + err.message;
-  }
+$("#b64Decode").addEventListener("click",()=>{
+  try{$("#b64Output").textContent=new TextDecoder().decode(fromB64($("#b64Input").value.trim()));log("base64","decoded")}
+  catch(e){$("#b64Output").textContent="Decode failed: not valid Base64."}
 });
-
-/* ---------- UUID ---------- */
-function makeUuid() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" +
-    h.slice(16, 20) + "-" + h.slice(20);
+function makeUuid(){
+  if(crypto.randomUUID)return crypto.randomUUID();
+  const b=crypto.getRandomValues(new Uint8Array(16));
+  b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
+  const h=[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
+  return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20);
 }
-$("#uuidGen").addEventListener("click", () => {
-  const n = Math.min(100, Math.max(1, parseInt($("#uuidCount").value, 10) || 1));
-  const upper = $("#uuidUpper").value === "yes";
-  const list = Array.from({ length: n }, () => upper ? makeUuid().toUpperCase() : makeUuid());
-  $("#uuidOutput").textContent = list.join("\n");
-  log("uuid", "generated " + n);
+$("#uuidGen").addEventListener("click",()=>{
+  const n=Math.min(100,Math.max(1,Number($("#uuidCount").value)||1));
+  let list=Array.from({length:n},makeUuid);
+  if($("#uuidUpper").value==="yes")list=list.map(s=>s.toUpperCase());
+  $("#uuidOutput").textContent=list.join("\n");log("uuid",n+" generated");
 });
 
 /* ---------- color ---------- */
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+const hexRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const rgbHex=(r,g,b)=>"#"+[r,g,b].map(v=>Math.round(Math.min(255,Math.max(0,v))).toString(16).padStart(2,"0")).join("");
+function luminance(r,g,b){const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)};
+  return 0.2126*f(r)+0.7152*f(g)+0.0722*f(b)}
+function renderColor(){
+  const hex=$("#colorInput").value,[r,g,b]=hexRgb(hex);
+  $("#colorSwatch").style.background=hex;
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),l=(max+min)/510;
+  let h=0;const d=max-min;
+  if(d){h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;h=Math.round(h*60);if(h<0)h+=360}
+  const s=d?Math.round(d/(1-Math.abs(2*l-1))/255*100):0;
+  const vals=[hex.toUpperCase(),"rgb("+r+", "+g+", "+b+")","hsl("+h+", "+s+"%, "+Math.round(l*100)+"%)"];
+  $("#colorValues").innerHTML=vals.map(v=>'<button class="btn btn-small" type="button" data-v="'+v+'">'+v+"</button>").join("");
+  $$("#colorValues button").forEach(btn=>btn.addEventListener("click",()=>copyText(btn.dataset.v,"Color copied")));
+  const shades=[];
+  for(let i=0;i<6;i++){const f=i/5;shades.push(rgbHex(r*f,g*f,b*f))}
+  for(let i=1;i<=5;i++){const f=i/6;shades.push(rgbHex(r+(255-r)*f,g+(255-g)*f,b+(255-b)*f))}
+  $("#shadeRow").innerHTML=shades.map(c=>'<button class="shade" type="button" title="'+c+'" style="background:'+c+'" data-c="'+c+'"></button>').join("");
+  $$("#shadeRow .shade").forEach(btn=>btn.addEventListener("click",()=>{
+    $("#colorInput").value=btn.dataset.c;renderColor();
+  }));
+  const lum=luminance(r,g,b),vsBlack=(lum+0.05)/0.05,vsWhite=1.05/(lum+0.05);
+  $("#contrastNote").textContent="Contrast vs black "+vsBlack.toFixed(2)+":1 · vs white "+vsWhite.toFixed(2)+
+    ":1 · better text on this color: "+(vsBlack>vsWhite?"black":"white")+".";
 }
-function rgbToHex(r, g, b) {
-  return "#" + [r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v)))
-    .toString(16).padStart(2, "0")).join("");
-}
-function rgbToHsl(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  let h = 0;
-  if (d) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h = Math.round(h * 60); if (h < 0) h += 360;
-  }
-  const l = (max + min) / 2;
-  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
-  return { h, s: Math.round(s * 100), l: Math.round(l * 100) };
-}
-function luminance(r, g, b) {
-  const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-}
-function renderColor() {
-  const hex = $("#colorInput").value.toLowerCase();
-  const { r, g, b } = hexToRgb(hex);
-  const hsl = rgbToHsl(r, g, b);
-  $("#colorSwatch").style.background = hex;
-  const values = [
-    ["HEX", hex], ["RGB", "rgb(" + r + ", " + g + ", " + b + ")"],
-    ["HSL", "hsl(" + hsl.h + ", " + hsl.s + "%, " + hsl.l + "%)"],
-  ];
-  const box = $("#colorValues");
-  box.innerHTML = "";
-  values.forEach(([label, value]) => {
-    const btn = document.createElement("button");
-    btn.className = "btn btn-small"; btn.type = "button";
-    btn.textContent = label + "  " + value + "  ⧉";
-    btn.addEventListener("click", () => copyText(value, label + " copied"));
-    box.appendChild(btn);
-  });
-  const row = $("#shadeRow");
-  row.innerHTML = "";
-  for (let i = 0; i < 9; i++) {
-    const t = i / 8; /* 0 = black, .5 = color, 1 = white */
-    const mix = (v) => t < 0.5 ? v * (t * 2) : v + (255 - v) * ((t - 0.5) * 2);
-    const shade = rgbToHex(mix(r), mix(g), mix(b));
-    const btn = document.createElement("button");
-    btn.className = "shade"; btn.type = "button"; btn.style.background = shade;
-    btn.title = shade; btn.setAttribute("aria-label", "Use " + shade);
-    btn.addEventListener("click", () => { $("#colorInput").value = shade; renderColor(); });
-    row.appendChild(btn);
-  }
-  const lum = luminance(r, g, b);
-  const onWhite = (1.05 / (lum + 0.05)).toFixed(2);
-  const onBlack = ((lum + 0.05) / 0.05).toFixed(2);
-  $("#contrastNote").textContent = "Contrast — on white: " + onWhite + ":1 · on black: " + onBlack +
-    ":1 (WCAG AA text needs 4.5:1).";
-}
-$("#colorInput").addEventListener("input", renderColor);
-renderColor();
+$("#colorInput").addEventListener("input",renderColor);
 
 /* ---------- regex ---------- */
-function runRegex() {
-  const out = $("#regexOutput");
-  const pattern = $("#regexPattern").value;
-  const flags = $("#regexFlags").value.replace(/[^gimsuy]/g, "");
-  const text = $("#regexText").value;
-  if (!pattern) { out.textContent = "Type a pattern."; $("#regexCount").textContent = "0"; return; }
-  let re;
-  try { re = new RegExp(pattern, flags.includes("g") ? flags : flags + "g"); }
-  catch (err) { out.textContent = "✗ Invalid regex: " + err.message; $("#regexCount").textContent = "0"; return; }
-  const matches = Array.from(text.matchAll(re));
-  $("#regexCount").textContent = matches.length;
-  if (!matches.length) { out.textContent = "No matches."; return; }
-  let html = "", last = 0;
-  matches.forEach((m) => {
-    html += esc(text.slice(last, m.index)) + "<mark>" + esc(m[0] || "(empty)") + "</mark>";
-    last = m.index + Math.max(m[0].length, 0);
-  });
-  html += esc(text.slice(last));
-  out.innerHTML = html + "\n\n" + matches.map((m, i) =>
-    (i + 1) + ". “" + esc(m[0]) + "” at index " + m.index +
-    (m.length > 1 ? " · groups: " + m.slice(1).map((g) => esc(g ?? "—")).join(", ") : "")
-  ).join("\n");
+function runRegex(){
+  const out=$("#regexOutput"),text=$("#regexText").value;
+  try{
+    let flags=$("#regexFlags").value.replace(/[^dgimsuvy]/g,"");
+    if(!flags.includes("g"))flags+="g";
+    const re=new RegExp($("#regexPattern").value,flags);
+    const matches=[...text.matchAll(re)];
+    $("#regexCount").textContent=matches.length;
+    let html="",last=0;
+    for(const m of matches){
+      if(m.index<last)continue;
+      html+=esc(text.slice(last,m.index))+"<mark>"+esc(m[0]||"∅")+"</mark>";
+      last=m.index+(m[0]?m[0].length:1);
+      if(!m[0])html+=esc(text.slice(m.index,m.index+1));
+    }
+    html+=esc(text.slice(last));
+    const groups=matches.filter(m=>m.length>1).map((m,i)=>"#"+(i+1)+": "+m.slice(1).join(" | ")).join("\n");
+    out.innerHTML=html+(groups?"\n\nGroups:\n"+esc(groups):"");
+  }catch(err){$("#regexCount").textContent="0";out.textContent="Invalid regex: "+err.message}
 }
-["regexPattern", "regexFlags", "regexText"].forEach((id) =>
-  document.getElementById(id).addEventListener("input", runRegex));
-runRegex();
+["regexPattern","regexFlags","regexText"].forEach(id=>$("#"+id).addEventListener("input",runRegex));
 
-/* ---------- DNS over HTTPS ---------- */
-$("#dnsForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const out = $("#dnsResult");
-  const name = $("#dnsName").value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-  const type = $("#dnsType").value;
-  if (!name) { out.textContent = "Enter a hostname."; return; }
-  out.textContent = "Looking up " + type + " " + name + " …";
-  try {
-    const res = await fetch("https://cloudflare-dns.com/dns-query?name=" +
-      encodeURIComponent(name) + "&type=" + type,
-      { headers: { Accept: "application/dns-json" } });
-    const data = await res.json();
-    const answers = data.Answer || [];
-    out.textContent = answers.length
-      ? answers.map((a) => a.name + "  " + type + "  TTL " + a.TTL + "  →  " + a.data).join("\n")
-      : "No " + type + " records for " + name + " (status " + data.Status + ").";
-    log("dns", type + " " + name + " → " + answers.length + " record(s)");
-  } catch (err) {
-    out.textContent = "Lookup failed: " + err.message;
-    log("dns", type + " " + name + " → failed");
-  }
+/* ---------- dns / http ---------- */
+$("#dnsForm").addEventListener("submit",async e=>{
+  e.preventDefault();const out=$("#dnsResult");out.textContent="Looking up…";
+  const name=$("#dnsName").value.trim(),type=$("#dnsType").value;
+  try{
+    const r=await fetch("https://cloudflare-dns.com/dns-query?name="+encodeURIComponent(name)+"&type="+type,
+      {headers:{accept:"application/dns-json"}});
+    const j=await r.json();
+    out.textContent=(j.Answer&&j.Answer.length)
+      ?j.Answer.map(a=>a.name+"  "+a.TTL+"s  "+type+"  "+a.data).join("\n")
+      :"No "+type+" records for "+name+" (status "+j.Status+").";
+    log("dns",name+" "+type);
+  }catch(err){out.textContent="Lookup failed: "+err.message}
 });
-
-/* ---------- HTTP checker ---------- */
-$("#httpForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const out = $("#httpResult");
-  let url = $("#httpUrl").value.trim();
-  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
-  out.textContent = "Checking " + url + " …";
-  const r = await probe(url);
-  out.textContent = url + "\n→ " + r.detail + " · " + r.ms + " ms" +
-    (r.detail.includes("opaque")
-      ? "\n\nThe site answered, but CORS hides its exact status code from browsers. Reachable is all anyone can honestly claim from here."
-      : "");
-  log("http", url + " → " + r.detail);
+$("#httpForm").addEventListener("submit",async e=>{
+  e.preventDefault();const out=$("#httpResult");out.textContent="Checking…";
+  const url=$("#httpUrl").value.trim(),r=await probe(url);
+  out.textContent=url+"\n"+r.label+" · "+r.ms+" ms"+(r.label.includes("opaque")
+    ?"\n(The site answered, but CORS hides the exact status from browsers.)":"");
+  log("http",url+" → "+r.label);
 });
 
 /* ---------- console ---------- */
-const COMMANDS = {
-  help: () => "Commands: help · clear · date · uuid · keys · projects · echo <text> · goto <section>",
-  clear: () => { localStorage.removeItem(LOG_KEY); renderLogs(); $("#statLogs").textContent = "0"; return "Logs cleared."; },
-  date: () => new Date().toString(),
-  uuid: () => makeUuid(),
-  keys: () => loadKeys().length + " key(s) saved locally (masked in API Keys).",
-  projects: () => PROJECTS.map((p) => p.name + " — " + p.url).join("\n"),
-};
-$("#consoleForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const raw = $("#consoleInput").value.trim();
-  $("#consoleInput").value = "";
-  if (!raw) return;
-  const [cmd, ...rest] = raw.split(/\s+/);
-  let reply;
-  if (cmd === "echo") reply = rest.join(" ");
-  else if (cmd === "goto" && ROUTES.includes((rest[0] || "").toLowerCase())) {
-    location.hash = rest[0].toLowerCase(); reply = "→ " + rest[0].toLowerCase();
-  } else if (COMMANDS[cmd]) reply = COMMANDS[cmd]();
-  else reply = "Unknown command: " + cmd + " (try help)";
-  log("console", "> " + raw + "\n" + reply);
+$("#consoleForm").addEventListener("submit",e=>{
+  e.preventDefault();const input=$("#consoleInput"),raw=input.value.trim();input.value="";
+  if(!raw)return;
+  const [cmd,...rest]=raw.split(/\s+/),arg=rest.join(" ");
+  const say=m=>log("console",m);
+  switch(cmd.toLowerCase()){
+    case "help":say("commands: help, whoami, date, uuid, projects, keys, tickets, goto <section>, echo <text>, clear");break;
+    case "whoami":say("@"+currentUser+" ("+(account()||{}).display+")");break;
+    case "date":say(new Date().toString()+" · Bucharest "+fmtTime(new Date(),"Europe/Bucharest",false));break;
+    case "uuid":say(makeUuid());break;
+    case "projects":say(loadUser("projects",[]).map(p=>p.name).join(", ")||"no projects");break;
+    case "keys":say(loadUser("keys",[]).length+" key(s) saved (masked, obviously)");break;
+    case "tickets":say(loadUser("tickets",[]).filter(t=>t.status==="Open").length+" open ticket(s)");break;
+    case "goto":if(ROUTES.includes(arg))location.hash="#"+arg;else say("unknown section: "+arg);break;
+    case "echo":say(arg);break;
+    case "clear":saveUser("logs",[]);renderLogs();renderStats();break;
+    default:say("unknown command: "+cmd+" (try help)");
+  }
 });
-$("#logClear").addEventListener("click", () => { COMMANDS.clear(); toast("Logs cleared"); });
-$("#logExport").addEventListener("click", () => {
-  const text = loadLogs().map((l) => l.t + "  " + l.kind + "  " + l.msg).join("\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text || "(no logs)"], { type: "text/plain" }));
-  a.download = "xtt-developer-logs.txt";
-  a.click();
-  URL.revokeObjectURL(a.href);
-  log("console", "logs exported");
+$("#logExport").addEventListener("click",()=>{
+  download("xtt-developer-logs.txt",loadUser("logs",[]).map(l=>l.t+" "+l.kind+" "+l.msg).join("\n"));
 });
+$("#logClear").addEventListener("click",()=>{saveUser("logs",[]);renderLogs();renderStats();toast("Logs cleared")});
 
 /* ---------- init ---------- */
-renderKeys();
-renderProjects();
-renderLogs();
-$("#statLogs").textContent = loadLogs().length;
-route();
+function renderAll(){
+  renderStats();renderProjects();renderTickets();renderKeys();renderBangs();renderStatus();
+  renderChangelog();renderLogs();updateApiSearch();updateLink();updateEmbed();
+  $("#docsOut").textContent=docsJson();$("#manifestOut").textContent=manifestJson();
+  $("#bangOut").textContent=bangUrl();renderColor();runRegex();
+}
+(function init(){
+  const saved=store.get(SESSION,null);
+  if(saved&&loadAccounts()[saved]){currentUser=saved;showApp()}
+  else{showAuth();setTab(Object.keys(loadAccounts()).length>0)}
+})();

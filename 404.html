@@ -6,7 +6,7 @@
 <title>404 · XTT Developer</title>
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=1">
+<link rel="stylesheet" href="/assets/css/main.css?v=2">
 </head>
 <body>
 <header class="topbar">
@@ -22,8 +22,9 @@
 </main>
 <script>
   /* Hash routes live on the index page: /keys -> /#keys etc. */
-  var known = ["overview","keys","projects","downloads","docs","webhooks","json",
-    "base64","uuid","color","regex","dns","http","console"];
+  var known = ["overview","profile","projects","analytics","status","changelog","support","api","keys","embed",
+    "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid",
+    "color","regex","dns","http","console","settings"];
   var slug = location.pathname.replace(/^\/|\/$/g, "").toLowerCase();
   if (known.indexOf(slug) !== -1) location.replace("/#" + slug);
 </script>
