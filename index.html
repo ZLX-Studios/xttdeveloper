@@ -12,7 +12,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
 <meta name="description" content="developer.xtt.one — the XTT developer portal. Register a free developer account, build with Pixie, XTT Search, XTTCHAT, XTT Docs and XTTPLAY.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=5">
+<link rel="stylesheet" href="/assets/css/main.css?v=6">
 </head>
 <body>
 <header class="topbar">
@@ -43,7 +43,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <button class="tab" id="tabRegister" type="button">Register</button>
     </div>
     <form id="loginForm" autocomplete="on">
-      <label>Username<input id="loginUser" autocomplete="username" required></label>
+      <label>Username or email<input id="loginUser" autocomplete="username" required placeholder="your-username or you@example.com"></label>
       <label>Password<input id="loginPass" type="password" autocomplete="current-password" required></label>
       <button class="btn btn-primary btn-block" type="submit">Log in to the dashboard</button>
       <p class="form-error" id="loginError" role="alert"></p>
@@ -523,7 +523,7 @@ More detail here.</textarea></label>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="/assets/js/xtt-accounts-peer.js?v=5"></script>
-<script src="/assets/js/app.js?v=5"></script>
+<script src="/assets/js/xtt-accounts-peer.js?v=6"></script>
+<script src="/assets/js/app.js?v=6"></script>
 </body>
 </html>

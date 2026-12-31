@@ -67,7 +67,28 @@ async function hashPassword(pw,saltB64){
   const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:fromB64(saltB64),iterations:ITER},key,256);
   return toB64(bits);
 }
-const loadAccounts=()=>store.get(ACCOUNTS,{});
+const FOUNDER_EMAIL="helloitsmilan_@xtt.one";
+const normEmail=e=>String(e||"").trim().toLowerCase();
+const isFounder=a=>Boolean(a)&&normEmail(a.email)===FOUNDER_EMAIL;
+const loadAccounts=()=>{const raw=store.get(ACCOUNTS,{}),all={};
+  for(const[k,a]of Object.entries(raw)){if(!a||typeof a!=="object")continue;
+    const username=String(a.username||k).trim().toLowerCase();
+    all[username]={...a,username,email:normEmail(a.email),
+      accountRole:isFounder(a)?"founder":"member"}}
+  return all};
+/* Sign-in accepts username, "@username", or email — any case; also checks
+   the registry cache, not just local accounts. */
+function findLocalAccount(identifier){
+  const id=String(identifier||"").trim().toLowerCase();if(!id)return null;
+  const asUser=id.startsWith("@")&&!id.slice(1).includes("@")?id.slice(1):id;
+  const all=loadAccounts();
+  if(all[asUser])return all[asUser];
+  if(id.includes("@")){const hit=Object.values(all).find(a=>normEmail(a.email)===id);if(hit)return hit}
+  if(typeof peer!=="undefined"&&peer&&peer.registry){
+    const rec=Object.values(peer.registry).find(r=>r&&(r.username===asUser||
+      (id.includes("@")&&normEmail(r.email)===id)));
+    if(rec){cacheDevRecord(rec);return loadAccounts()[rec.username]||null}}
+  return null}
 /* ---------- peer registry (shared with XTT Accounts) ---------- */
 let peer=null;
 function registryStatus(mode,detail){const el=$("#registryStatus");if(!el)return;
@@ -79,16 +100,23 @@ function devRecords(){return Object.values(loadAccounts()).map(a=>({username:a.u
   updatedAt:a.updatedAt||Date.now(),salt:a.salt,hash:a.hash,
   developer:{company:a.company||"",role:a.role||"",interest:a.interest||""}}))}
 function cacheDevRecord(r){if(!r)return;const all=loadAccounts();
-  all[r.username]={username:r.username,email:r.email,display:r.display,
+  all[r.username]={username:r.username,email:normEmail(r.email),
+    accountRole:isFounder(r)?"founder":"member",display:r.display,
     company:(r.developer||{}).company||"",role:(r.developer||{}).role||"",
     interest:(r.developer||{}).interest||"",website:(all[r.username]||{}).website||"",
     bio:r.bio||"",color:r.color||"#6f5fe0",created:r.created,updatedAt:r.updatedAt,
     salt:r.salt,hash:r.hash};store.set(ACCOUNTS,all)}
 async function startPeer(){if(typeof XttAccountsPeer==="undefined"){registryStatus("offline");return}
-  peer=new XttAccountsPeer({onStatus:registryStatus,seedRecords:devRecords});
-  await peer.start();
+  peer=new XttAccountsPeer({onStatus:registryStatus,seedRecords:devRecords,
+    onRecords:()=>importRegistryCache()});
+  await peer.start();importRegistryCache();
   if(peer.online&&devRecords().length)
     peer.request({type:"sync-push",records:devRecords()}).catch(()=>{})}
+function importRegistryCache(){if(!peer||!peer.registry)return;const all=loadAccounts();
+  for(const rec of Object.values(peer.registry)){if(!rec||!rec.username)continue;
+    const cur=all[rec.username];
+    if(!cur||(rec.updatedAt||0)>=(cur.updatedAt||0)||isFounder(rec)!==isFounder(cur))
+      cacheDevRecord(rec)}}
 const peerReady=startPeer();
 let currentUser=null;
 const userKey=kind=>"xttdev."+kind+"."+currentUser;
@@ -140,11 +168,11 @@ function setTab(login){
 }
 $("#registerForm").addEventListener("submit",async e=>{
   e.preventDefault();const err=$("#regError");err.textContent="";
-  const user=$("#regUser").value.trim().toLowerCase(),email=$("#regEmail").value.trim(),pass=$("#regPass").value;
+  const user=$("#regUser").value.trim().toLowerCase(),email=normEmail($("#regEmail").value),pass=$("#regPass").value;
   if(!/^[a-z0-9_.-]{3,30}$/.test(user)){err.textContent="Username: 3-30 characters, letters/numbers/._- only.";return}
   if(pass!==$("#regPass2").value){err.textContent="Passwords do not match.";return}
   const salt=newSalt();
-  const acc={username:user,email,display:$("#regDisplay").value.trim()||user,
+  const acc={username:user,email,accountRole:isFounder({email})?"founder":"member",display:$("#regDisplay").value.trim()||user,
     company:$("#regCompany").value.trim(),role:$("#regRole").value,interest:$("#regInterest").value,
     website:"",bio:"",color:"#6f5fe0",created:new Date().toISOString(),updatedAt:Date.now(),
     salt,hash:await hashPassword(pass,salt)};
@@ -159,35 +187,37 @@ $("#registerForm").addEventListener("submit",async e=>{
   }else{
     const all=loadAccounts();
     if(all[user]){err.textContent="That username is already registered. Log in instead.";return}
-    if(Object.values(all).some(a=>a.email.toLowerCase()===email.toLowerCase())){err.textContent="That email is already registered.";return}
+    if(Object.values(all).some(a=>normEmail(a.email)===email)){err.textContent="That email is already registered.";return}
   }
   const all=loadAccounts();all[user]=acc;store.set(ACCOUNTS,all);
   currentUser=user;store.set(SESSION,user);
-  showApp();log("account","developer account registered");toast("Welcome to XTT Developer ✓");
+  showApp();log("account","developer account registered");
+  toast(isFounder(acc)?"Welcome, Founder ★":"Welcome to XTT Developer ✓");
 });
 $("#loginForm").addEventListener("submit",async e=>{
   e.preventDefault();const err=$("#loginError");err.textContent="";
-  const user=$("#loginUser").value.trim().toLowerCase(),pass=$("#loginPass").value;
-  await peerReady;
+  const identifier=$("#loginUser").value.trim().toLowerCase(),pass=$("#loginPass").value;
+  await peerReady;importRegistryCache();
   let acc=null;
   if(peer&&peer.online){
-    const sr=await peer.request({type:"get-salt",username:user}).catch(()=>null);
+    const sr=await peer.request({type:"get-salt",identifier}).catch(()=>null);
     if(sr&&sr.ok){
-      const reply=await peer.request({type:"login",username:user,
+      const reply=await peer.request({type:"login",identifier,username:sr.username,
         hash:await hashPassword(pass,sr.salt)}).catch(()=>null);
-      if(reply&&reply.ok){cacheDevRecord(reply.record);acc=loadAccounts()[user]}
+      if(reply&&reply.ok){cacheDevRecord(reply.record);acc=loadAccounts()[reply.record.username]}
       else if(reply&&reply.error==="wrong-password"){err.textContent="Wrong password.";return}
     }
   }
   if(!acc){
-    acc=loadAccounts()[user];
+    acc=findLocalAccount(identifier);
     if(!acc){err.textContent=peer&&peer.online
-      ?"No XTT account with that username. Register first."
+      ?"No XTT account with that username or email. Register first."
       :"Registry is syncing and no stored developer account was found here. Try again shortly, or register first.";return}
     if(await hashPassword(pass,acc.salt)!==acc.hash){err.textContent="Wrong password.";return}
     if(peer&&peer.online)peer.request({type:"sync-push",records:devRecords()}).catch(()=>{});
   }
-  currentUser=user;store.set(SESSION,user);showApp();log("account","logged in");toast("Welcome back ✓");
+  currentUser=acc.username;store.set(SESSION,currentUser);showApp();log("account","logged in");
+  toast(isFounder(acc)?"Welcome back, Founder ★":"Welcome back ✓");
 });
 $("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);showAuth();setTab(true)});
 
@@ -219,11 +249,12 @@ $$("[data-copy]").forEach(b=>b.addEventListener("click",()=>{
 function initials(name){return (name||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase()||"?"}
 function renderIdentity(){
   const a=account();if(!a)return;
-  $("#devName").textContent=a.display;$("#devHandle").textContent="@"+a.username;
+  $("#devName").textContent=a.display;
+  $("#devHandle").textContent="@"+a.username+(isFounder(a)?" · ★ Founder":"");
   $("#welcomeName").textContent=a.display;
   for(const id of["#devAvatar","#profileAvatar"]){const el=$(id);el.textContent=initials(a.display);el.style.background=a.color||"#6f5fe0"}
   $("#profileDisplay").textContent=a.display;
-  $("#profileMeta").textContent="@"+a.username+" · "+a.role+(a.company?" · "+a.company:"")+
+  $("#profileMeta").textContent=(isFounder(a)?"★ Founder of XTT · ":"")+"@"+a.username+" · "+a.role+(a.company?" · "+a.company:"")+
     " · developer since "+a.created.slice(0,10)+(a.bio?" — "+a.bio:"");
   $("#profDisplay").value=a.display;$("#profEmail").value=a.email;$("#profCompany").value=a.company||"";
   $("#profWebsite").value=a.website||"";$("#profRole").value=a.role;$("#profColor").value=a.color||"#6f5fe0";
@@ -233,7 +264,8 @@ function renderIdentity(){
 }
 $("#profileForm").addEventListener("submit",e=>{
   e.preventDefault();
-  saveAccount({display:$("#profDisplay").value.trim()||currentUser,email:$("#profEmail").value.trim(),
+  saveAccount({display:$("#profDisplay").value.trim()||currentUser,email:normEmail($("#profEmail").value),
+    accountRole:isFounder({email:$("#profEmail").value})?"founder":"member",
     company:$("#profCompany").value.trim(),website:$("#profWebsite").value.trim(),
     role:$("#profRole").value,color:$("#profColor").value,bio:$("#profBio").value.trim()});
   renderIdentity();log("profile","profile updated");toast("Profile saved ✓");
@@ -701,7 +733,7 @@ function renderAll(){
   $("#bangOut").textContent=bangUrl();renderColor();runRegex();
 }
 (function init(){
-  const saved=store.get(SESSION,null);
+  const saved=String(store.get(SESSION,null)||"").trim().toLowerCase();
   if(saved&&loadAccounts()[saved]){currentUser=saved;showApp()}
   else{showAuth();setTab(Object.keys(loadAccounts()).length>0)}
 })();

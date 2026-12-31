@@ -20,9 +20,29 @@ const XTT_REGISTRY_ID = "xtt-accounts-registry-v1";
 const XTT_PEER_OPTIONS = { host: "0.peerjs.com", port: 443, path: "/", secure: true };
 const XTT_CACHE_KEY = "xttaccounts.registryCache.v1";
 const XTT_PENDING_KEY = "xttaccounts.pendingSync.v1";
+/* The one official XTT email — its account is the Founder, automatically.
+   Role is always derived from the email, never trusted from a record, so
+   nobody can claim Founder by editing a record (only by registering with
+   that exact email, which is the founder's mailbox). */
+const XTT_FOUNDER_EMAIL = "helloitsmilan_@xtt.one";
 
 /* ---------- pure record logic (unit-testable) ---------- */
 const xttNormUser = (u) => String(u || "").trim().toLowerCase();
+const xttNormEmail = (e) => String(e || "").trim().toLowerCase();
+const xttIsFounderEmail = (e) => xttNormEmail(e) === XTT_FOUNDER_EMAIL;
+const xttRoleForEmail = (e) => xttIsFounderEmail(e) ? "founder" : "member";
+/* Sign-in identifier may be a username, "@username", or an email address,
+   any case. Returns the record or null. */
+function xttFindRecord(registry, identifier) {
+  const id = String(identifier || "").trim().toLowerCase();
+  if (!id) return null;
+  const asUser = id.startsWith("@") && !id.slice(1).includes("@") ? id.slice(1) : id;
+  if (registry[asUser]) return registry[asUser];
+  if (id.includes("@"))
+    return Object.values(registry).find(
+      (a) => a && xttNormEmail(a.email) === id) || null;
+  return null;
+}
 function xttValidUsername(u) { return /^[a-z0-9_.\-]{3,32}$/.test(u); }
 function xttSanitizeRecord(r) {
   if (!r || typeof r !== "object") return null;
@@ -32,7 +52,8 @@ function xttSanitizeRecord(r) {
   return {
     username,
     display: s(r.display, 48) || username,
-    email: s(r.email, 120),
+    email: xttNormEmail(s(r.email, 120)),
+    role: xttRoleForEmail(r.email),
     bio: s(r.bio, 280),
     color: /^#[0-9a-fA-F]{6}$/.test(r.color || "") ? r.color : "#9b8cff",
     created: s(r.created, 40) || new Date().toISOString(),
@@ -54,7 +75,8 @@ function xttMergeRecords(registry, incoming) {
     const rec = xttSanitizeRecord(raw);
     if (!rec) continue;
     const cur = registry[rec.username];
-    if (!cur || rec.updatedAt > (cur.updatedAt || 0)) {
+    if (!cur || rec.updatedAt > (cur.updatedAt || 0) ||
+        (rec.hash === cur.hash && rec.role !== cur.role)) {
       registry[rec.username] = rec;
       changed.push(rec.username);
     }
@@ -65,14 +87,15 @@ function xttMergeRecords(registry, incoming) {
    Passwords never appear here — only PBKDF2 hashes computed client-side. */
 function xttHandleRegistryMessage(registry, msg) {
   if (!msg || typeof msg !== "object") return { ok: false, error: "bad-request" };
-  const username = xttNormUser(msg.username);
+  const found = xttFindRecord(registry, msg.identifier || msg.username);
+  const username = found ? found.username : xttNormUser(msg.username);
   switch (msg.type) {
     case "ping":
       return { ok: true, type: "pong", accounts: Object.keys(registry).length };
     case "get-salt": {
-      const rec = registry[username];
+      const rec = found;
       if (!rec) return { ok: false, error: "no-such-user" };
-      return { ok: true, salt: rec.salt };
+      return { ok: true, salt: rec.salt, username: rec.username, role: rec.role };
     }
     case "register": {
       const rec = xttSanitizeRecord(msg.record);
@@ -86,13 +109,13 @@ function xttHandleRegistryMessage(registry, msg) {
       return { ok: true, record: rec, broadcast: [rec] };
     }
     case "login": {
-      const rec = registry[username];
+      const rec = found;
       if (!rec) return { ok: false, error: "no-such-user" };
       if (msg.hash !== rec.hash) return { ok: false, error: "wrong-password" };
       return { ok: true, record: rec };
     }
     case "update-profile": {
-      const rec = registry[username];
+      const rec = found;
       if (!rec) return { ok: false, error: "no-such-user" };
       if (msg.proof !== rec.hash) return { ok: false, error: "wrong-password" };
       const next = xttSanitizeRecord({ ...rec, ...msg.patch, username,
@@ -102,7 +125,7 @@ function xttHandleRegistryMessage(registry, msg) {
       return { ok: true, record: next, broadcast: [next] };
     }
     case "change-password": {
-      const rec = registry[username];
+      const rec = found;
       if (!rec) return { ok: false, error: "no-such-user" };
       if (msg.proof !== rec.hash) return { ok: false, error: "wrong-password" };
       if (!msg.salt || !msg.hash) return { ok: false, error: "invalid-record" };
@@ -112,7 +135,7 @@ function xttHandleRegistryMessage(registry, msg) {
       return { ok: true, record: rec, broadcast: [rec] };
     }
     case "delete": {
-      const rec = registry[username];
+      const rec = found;
       if (!rec) return { ok: false, error: "no-such-user" };
       if (msg.proof !== rec.hash) return { ok: false, error: "wrong-password" };
       delete registry[username];
@@ -128,7 +151,8 @@ function xttHandleRegistryMessage(registry, msg) {
         const rec = xttSanitizeRecord(raw);
         if (!rec) continue;
         const cur = registry[rec.username];
-        if (!cur || (rec.updatedAt > (cur.updatedAt || 0) && rec.hash === cur.hash)) {
+        if (!cur || (rec.hash === cur.hash &&
+            (rec.updatedAt > (cur.updatedAt || 0) || rec.role !== cur.role))) {
           registry[rec.username] = rec;
           accepted.push(rec);
         }
@@ -157,8 +181,12 @@ class XttAccountsPeer {
     this.destroyed = false;
   }
   loadCache() {
-    try { return JSON.parse(localStorage.getItem(XTT_CACHE_KEY)) || {}; }
-    catch (e) { return {}; }
+    try {
+      const raw = JSON.parse(localStorage.getItem(XTT_CACHE_KEY)) || {};
+      const clean = {};
+      xttMergeRecords(clean, Object.values(raw));
+      return clean;
+    } catch (e) { return {}; }
   }
   saveCache() {
     try { localStorage.setItem(XTT_CACHE_KEY, JSON.stringify(this.registry)); } catch (e) {}
@@ -299,6 +327,7 @@ class XttAccountsPeer {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { XTT_REGISTRY_ID, xttNormUser, xttValidUsername,
+  module.exports = { XTT_REGISTRY_ID, XTT_FOUNDER_EMAIL, xttNormUser, xttNormEmail,
+    xttIsFounderEmail, xttRoleForEmail, xttFindRecord, xttValidUsername,
     xttSanitizeRecord, xttMergeRecords, xttHandleRegistryMessage, XttAccountsPeer };
 }
