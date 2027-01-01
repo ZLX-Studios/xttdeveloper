@@ -217,6 +217,117 @@ function xttHandleRegistryMessage(registry, msg) {
   }
 }
 
+
+/* ---------- cross-subdomain session cookie ----------
+   localStorage is per-origin: an account created on accounts.xtt.one is
+   invisible to developer.xtt.one until the PeerJS registry happens to sync
+   it, which is exactly how sign-in used to fail with "account hasn't
+   synced". The session cookie is the fix: Domain=.xtt.one makes it
+   readable on every XTT subdomain, so Developer (and Accounts itself,
+   after a localStorage clear) can restore the signed-in session with no
+   registry sync at all.
+   Value: base64url(JSON {v,username,xuid,display,email,color,created,
+   iat,exp,proof}). proof is an integrity check over username+xuid+exp —
+   it catches corruption/tampering of the payload, but with no server
+   secret it is not server-verified authentication (same trust model as
+   the local account record itself). No password/hash/salt in the cookie. */
+const XTT_SESSION_COOKIE = "xtt_session";
+const XTT_SESSION_MAX_AGE = 30 * 24 * 60 * 60; /* 30 days, seconds */
+function xttSessionProof(username, xuid, exp) {
+  const seed = "xtt-session-v1|" + xttNormUser(username) + "|" +
+    xttNormXuid(xuid) + "|" + exp;
+  const hash = (str, seedN) => {
+    let h1 = 0xdeadbeef ^ seedN, h2 = 0x41c6ce57 ^ seedN;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+  };
+  return hash(seed, 0) + hash(seed, 57);
+}
+const xttB64UrlEncode = (str) => {
+  const b64 = typeof btoa !== "undefined"
+    ? btoa(unescape(encodeURIComponent(str)))
+    : Buffer.from(str, "utf8").toString("base64");
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const xttB64UrlDecode = (str) => {
+  const b64 = String(str).replace(/-/g, "+").replace(/_/g, "/");
+  return typeof atob !== "undefined"
+    ? decodeURIComponent(escape(atob(b64)))
+    : Buffer.from(b64, "base64").toString("utf8");
+};
+function xttMakeSessionCookieValue(record, nowMs) {
+  if (!record || !record.username) return null;
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const payload = {
+    v: 1,
+    username: xttNormUser(record.username),
+    xuid: xttXuidOf(record),
+    display: String(record.display || record.username).slice(0, 48),
+    email: xttNormEmail(record.email),
+    color: /^#[0-9a-fA-F]{6}$/.test(record.color || "") ? record.color : "#9b8cff",
+    created: String(record.created || new Date(now).toISOString()).slice(0, 40),
+    iat: now,
+    exp: now + XTT_SESSION_MAX_AGE * 1000,
+  };
+  payload.proof = xttSessionProof(payload.username, payload.xuid, payload.exp);
+  return xttB64UrlEncode(JSON.stringify(payload));
+}
+function xttParseSessionCookieValue(value, nowMs) {
+  try {
+    const p = JSON.parse(xttB64UrlDecode(String(value || "").trim()));
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    if (!p || p.v !== 1 || !xttValidUsername(xttNormUser(p.username))) return null;
+    if (!xttValidXuid(p.xuid)) return null;
+    if (!Number.isFinite(p.exp) || p.exp <= now) return null; /* expired */
+    if (p.proof !== xttSessionProof(p.username, p.xuid, p.exp)) return null;
+    return { ...p, username: xttNormUser(p.username), xuid: xttNormXuid(p.xuid),
+      email: xttNormEmail(p.email), role: xttRoleForEmail(p.email) };
+  } catch (e) { return null; }
+}
+function xttReadSessionCookie(cookieString, nowMs) {
+  const jar = cookieString != null ? String(cookieString)
+    : (typeof document !== "undefined" ? document.cookie : "");
+  for (const part of jar.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq > 0 && part.slice(0, eq).trim() === XTT_SESSION_COOKIE)
+      return xttParseSessionCookieValue(decodeURIComponent(part.slice(eq + 1).trim()), nowMs);
+  }
+  return null;
+}
+/* Cookie attributes: Domain=.xtt.one on any xtt.one host (the whole
+   point), Secure on HTTPS, SameSite=Lax, 30 days. On localhost / plain
+   HTTP dev hosts Domain+Secure are omitted so the cookie still sticks. */
+function xttSessionCookieAttrs(hostname, protocol) {
+  const host = String(hostname || "").toLowerCase();
+  let attrs = "; Path=/; Max-Age=" + XTT_SESSION_MAX_AGE + "; SameSite=Lax";
+  if (host === "xtt.one" || host.endsWith(".xtt.one")) attrs += "; Domain=.xtt.one";
+  if (protocol === "https:") attrs += "; Secure";
+  return attrs;
+}
+function xttWriteSessionCookie(record) {
+  if (typeof document === "undefined") return null;
+  const value = xttMakeSessionCookieValue(record);
+  if (!value) return null;
+  document.cookie = XTT_SESSION_COOKIE + "=" + encodeURIComponent(value) +
+    xttSessionCookieAttrs(location.hostname, location.protocol);
+  return value;
+}
+function xttClearSessionCookie() {
+  if (typeof document === "undefined") return;
+  const host = String(location.hostname || "").toLowerCase();
+  let base = XTT_SESSION_COOKIE + "=; Path=/; Max-Age=0; SameSite=Lax";
+  if (location.protocol === "https:") base += "; Secure";
+  document.cookie = base;
+  if (host === "xtt.one" || host.endsWith(".xtt.one"))
+    document.cookie = base + "; Domain=.xtt.one";
+}
+
 /* ---------- browser transport ---------- */
 class XttAccountsPeer {
   /* opts: { onStatus(status, detail), seedRecords() -> [record...] } */
@@ -325,9 +436,12 @@ class XttAccountsPeer {
       hostPeer.on("error", (err) => {
         if (settled) return;
         if (err && err.type === "unavailable-id") {
-          /* Someone else is hosting — join as a client. */
+          /* Someone else is hosting — join as a client. Clear the election
+             timer first: it used to keep running and fire mid-join,
+             tearing down the fresh client connection as "offline". */
+          clearTimeout(timer);
           try { hostPeer.destroy(); } catch (e) {}
-          this.joinAsClient(timeout).then((mode) => { clearTimeout(timer); done(mode); });
+          this.joinAsClient(timeout).then((mode) => done(mode));
         } else {
           clearTimeout(timer);
           try { hostPeer.destroy(); } catch (e) {}
@@ -362,6 +476,11 @@ class XttAccountsPeer {
           this.peer = peer;
           this.conn = conn;
           this.status("client", "connected to registry");
+          /* Online as soon as the connection is open. Sync push/pull runs
+             in the background — awaiting it here let slow hosts (or the
+             election timer) flip a healthy client back to offline and
+             stall sign-in for 8s+ per request. */
+          done("client");
           conn.on("data", (data) => this.onClientData(data));
           conn.on("close", () => {
             /* Host tab closed: re-run election — this tab may become
@@ -377,12 +496,20 @@ class XttAccountsPeer {
           const mine = Object.values(this.registry);
           if (mine.length) await this.request({ type: "sync-push", records: mine }).catch(() => null);
           const pulled = await this.request({ type: "sync-pull" }).catch(() => null);
-          if (pulled && pulled.records) { xttMergeRecords(this.registry, pulled.records); this.saveCache(); }
-          done("client");
+          if (pulled && pulled.records) { xttMergeRecords(this.registry, pulled.records); this.saveCache();
+            if (this.opts.onRecords) this.opts.onRecords({ type: "records-updated", records: pulled.records }); }
         });
-        conn.on("error", () => fail(peer));
+        conn.on("error", () => {
+          if (!settled) fail(peer);
+          else if (!this.destroyed && this.conn === conn)
+            this.goOffline("registry connection lost — re-electing", 1500);
+        });
       });
-      peer.on("error", () => fail(peer));
+      peer.on("error", () => {
+        if (!settled) fail(peer);
+        else if (!this.destroyed && this.peer === peer && this.mode === "client")
+          this.goOffline("registry connection lost — re-electing", 1500);
+      });
     });
   }
   acceptClient(conn) {
@@ -458,5 +585,8 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = { XTT_REGISTRY_ID, XTT_FOUNDER_EMAIL, xttNormUser, xttNormEmail,
     xttIsFounderEmail, xttRoleForEmail, xttFindRecord, xttValidUsername,
     xttNormXuid, xttValidXuid, xttDeriveXuid, xttXuidOf, xttUniqueXuid,
-    xttSanitizeRecord, xttMergeRecords, xttHandleRegistryMessage, XttAccountsPeer };
+    xttSanitizeRecord, xttMergeRecords, xttHandleRegistryMessage, XttAccountsPeer,
+    XTT_SESSION_COOKIE, XTT_SESSION_MAX_AGE, xttSessionProof,
+    xttMakeSessionCookieValue, xttParseSessionCookieValue, xttReadSessionCookie,
+    xttSessionCookieAttrs, xttWriteSessionCookie, xttClearSessionCookie };
 }

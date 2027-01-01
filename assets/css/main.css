@@ -1,3 +1,5 @@
+/* hidden must win over .form/.tabs display rules */
+[hidden]{display:none!important}
 :root{
   --bg:#000;--grey:#191919;--panel:#101010;--line:#2a2a2a;
   --text:#f5f5f5;--muted:#a8a8a8;--accent:#9b8cff;--accent-dim:#6f5fe0;

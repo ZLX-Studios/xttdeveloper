@@ -98,6 +98,39 @@ function findLocalAccount(identifier){
       (id.includes("@")&&normEmail(r.email)===id)));
     if(rec){cacheDevRecord(rec);return loadAccounts()[rec.username]||null}}
   return null}
+/* ---------- cross-subdomain session cookie ----------
+   accounts.xtt.one sets xtt_session on Domain=.xtt.one at sign-in.
+   Developer reads it and logs in with NO registry sync — localStorage
+   is per-origin, so without the cookie this portal could not see an
+   account created on accounts.xtt.one until PeerJS gossip arrived,
+   which is the "account hasn't synced" failure. */
+function readSessionCookie(){return typeof xttReadSessionCookie!=="undefined"?xttReadSessionCookie():null}
+function writeSessionCookie(acc){if(acc&&typeof xttWriteSessionCookie!=="undefined")xttWriteSessionCookie(acc)}
+function clearSessionCookie(){if(typeof xttClearSessionCookie!=="undefined")xttClearSessionCookie()}
+/* Materialize a local developer account from the cookie payload when the
+   full record hasn't synced here. Profile fields come from the cookie;
+   salt/hash stay empty (cookieOnly) until registry sync/import fills
+   them — never overwrite real credentials with the stub. */
+function ensureAccountFromCookie(c){
+  if(!c)return null;
+  const all=loadAccounts();
+  if(all[c.username])return all[c.username];
+  all[c.username]={username:c.username,xuid:c.xuid,email:c.email,
+    accountRole:isFounder(c)?"founder":"member",display:c.display||c.username,
+    company:"",role:"Developer",interest:"",website:"",bio:"",
+    color:c.color||"#6f5fe0",created:c.created||new Date().toISOString(),
+    updatedAt:0,salt:"",hash:"",cookieOnly:true};
+  store.set(ACCOUNTS,all);
+  return all[c.username];
+}
+function loginFromCookie(){
+  const c=readSessionCookie();
+  if(!c)return false;
+  const acc=ensureAccountFromCookie(c);
+  if(!acc)return false;
+  currentUser=c.username;store.set(SESSION,currentUser);
+  return true;
+}
 /* ---------- peer registry (shared with XTT Accounts) ---------- */
 let peer=null;
 function registryStatus(mode,detail){const el=$("#registryStatus");if(!el)return;
@@ -124,7 +157,10 @@ async function startPeer(){if(typeof XttAccountsPeer==="undefined"){registryStat
 function importRegistryCache(){if(!peer||!peer.registry)return;const all=loadAccounts();
   for(const rec of Object.values(peer.registry)){if(!rec||!rec.username)continue;
     const cur=all[rec.username];
-    if(!cur||(rec.updatedAt||0)>=(cur.updatedAt||0)||isFounder(rec)!==isFounder(cur))
+    /* Never overwrite local credentials with a divergent registry record;
+       fill cookie-only stubs, sync profiles when hashes match. */
+    if(!cur||!cur.hash||(rec.hash===cur.hash&&
+        ((rec.updatedAt||0)>=(cur.updatedAt||0)||isFounder(rec)!==isFounder(cur))))
       cacheDevRecord(rec)}}
 const peerReady=startPeer();
 let currentUser=null;
@@ -186,22 +222,37 @@ $("#registerForm").addEventListener("submit",async e=>{
     company:$("#regCompany").value.trim(),role:$("#regRole").value,interest:$("#regInterest").value,
     website:"",bio:"",color:"#6f5fe0",created:new Date().toISOString(),updatedAt:Date.now(),
     salt,hash:await hashPassword(pass,salt)};
-  await peerReady;
+  /* Existing account + matching password = sign-in, not a dead end. */
+  const existing=findLocalAccount(user)||(email?findLocalAccount(email):null);
+  if(existing&&existing.hash&&await hashPassword(pass,existing.salt)===existing.hash){
+    currentUser=existing.username;store.set(SESSION,currentUser);writeSessionCookie(existing);
+    showApp();log("account","signed in via register recovery");
+    toast(isFounder(existing)?"Welcome back, Founder ★":"Welcome back ✓");return}
+  await Promise.race([peerReady,new Promise(r=>setTimeout(r,6000))]);
   if(peer&&peer.online){
     const reply=await peer.request({type:"register",record:{...acc,
       developer:{company:acc.company,role:acc.role,interest:acc.interest}}}).catch(()=>null);
-    if(reply&&!reply.ok){err.textContent=reply.error==="username-taken"
-      ?"That username is taken on the XTT registry. Log in instead."
-      :reply.error==="email-taken"?"That email is already registered."
-      :"Registry rejected the signup ("+reply.error+").";return}
+    if(reply&&!reply.ok){
+      if(reply.error==="username-taken"||reply.error==="email-taken"){
+        const ident=reply.error==="email-taken"&&email?email:user;
+        const sr=await peer.request({type:"get-salt",identifier:ident}).catch(()=>null);
+        if(sr&&sr.ok){
+          const hash=await hashPassword(pass,sr.salt);
+          const login=await peer.request({type:"login",identifier:ident,hash}).catch(()=>null);
+          if(login&&login.ok&&login.record){cacheDevRecord(login.record);
+            currentUser=login.record.username;store.set(SESSION,currentUser);
+            writeSessionCookie(loadAccounts()[currentUser]);
+            showApp();log("account","signed in via register recovery");
+            toast("Welcome back ✓");return}
+        }
+        err.textContent="That account is already registered and that password doesn't match it. Sign in with XTT Account instead.";return}
+      err.textContent="Registry rejected the signup ("+reply.error+").";return}
     if(reply&&reply.ok&&reply.record)acc.xuid=xuidOf(reply.record);
-  }else{
-    const all=loadAccounts();
-    if(all[user]){err.textContent="That username is already registered. Log in instead.";return}
-    if(Object.values(all).some(a=>normEmail(a.email)===email)){err.textContent="That email is already registered.";return}
+  }else if(existing){
+    err.textContent="That account already exists on this device and that password doesn't match it. Sign in with XTT Account instead.";return;
   }
   const all=loadAccounts();all[user]=acc;store.set(ACCOUNTS,all);
-  currentUser=user;store.set(SESSION,user);
+  currentUser=user;store.set(SESSION,user);writeSessionCookie(acc);
   showApp();log("account","developer account registered");
   toast(isFounder(acc)?"Welcome, Founder ★":"Welcome to XTT Developer ✓");
 });
@@ -228,7 +279,7 @@ function authorizeProofState(acc,username,ts,proof,now){
 async function handleAuthorizeReturn(){
   const m=(location.hash||"").match(/^#authorize\/([^/]+)\/(\d+)\/([0-9a-f]{64})$/i);
   if(!m)return false;
-  const username=decodeURIComponent(m[1]).toLowerCase(),ts=Number(m[2]),proof=m[3].toLowerCase();
+  let username=decodeURIComponent(m[1]).toLowerCase();const ts=Number(m[2]),proof=m[3].toLowerCase();
   /* Judge the proof against arrival time, and check the local account
      FIRST: awaiting the peer registry before the window check let a slow
      election/sync (or a backgrounded New Year tab) expire a fresh proof. */
@@ -243,7 +294,16 @@ async function handleAuthorizeReturn(){
     acc=findLocalAccount(username)||acc;
     state=authorizeProofState(acc,username,ts,proof,arrivedAt);
   }
-  const ok=state==="ok";
+  let ok=state==="ok";
+  /* Cookie session beats registry sync: if accounts.xtt.one signed this
+     browser in, the .xtt.one cookie is already here even when the
+     account record hasn't gossiped to this origin. Log in from it. */
+  if(!ok){
+    const c=readSessionCookie();
+    if(c&&(c.username===username||state==="not-synced")){
+      acc=ensureAccountFromCookie(c);
+      if(acc){ok=true;state="ok";username=c.username}}
+  }
   /* ?xuid= from the authorize redirect: shown in the URL, but the account
      record is the source of truth — a mismatched value is replaced with
      the account's real XUID rather than trusted. */
@@ -258,11 +318,11 @@ async function handleAuthorizeReturn(){
       :"That sign-in link couldn't be verified.")
       +" Tap \u201CSign in with XTT Account\u201D to try again; a fresh link is generated each time.";
     return true}
-  currentUser=username;store.set(SESSION,currentUser);showApp();
+  currentUser=username;store.set(SESSION,currentUser);writeSessionCookie(acc);showApp();
   log("account","signed in via XTT Account authorize");
   toast(isFounder(acc)?"Welcome back, Founder ★":"Welcome back ✓");return true;
 }
-$("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);showAuth();setTab(true)});
+$("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);clearSessionCookie();showAuth();setTab(true);updateAuthorizeLink()});
 
 /* ---------- routing ---------- */
 const ROUTES=["overview","profile","projects","analytics","status","changelog","support","api","keys","embed",
@@ -298,10 +358,10 @@ function renderIdentity(){
   $("#welcomeName").textContent=a.display;
   for(const id of["#devAvatar","#profileAvatar"]){const el=$(id);el.textContent=initials(a.display);el.style.background=a.color||"#6f5fe0"}
   $("#profileDisplay").textContent=a.display;
-  $("#profileMeta").textContent=(isFounder(a)?"★ Founder of XTT · ":"")+"@"+a.username+(a.email?" · "+a.email:"")+" · "+a.role+(a.company?" · "+a.company:"")+
-    " · developer since "+a.created.slice(0,10)+(a.bio?" — "+a.bio:"");
-  $("#profDisplay").value=a.display;$("#profEmail").value=a.email;$("#profCompany").value=a.company||"";
-  $("#profWebsite").value=a.website||"";$("#profRole").value=a.role;$("#profColor").value=a.color||"#6f5fe0";
+  $("#profileMeta").textContent=(isFounder(a)?"★ Founder of XTT · ":"")+"@"+a.username+(a.email?" · "+a.email:"")+" · "+(a.role||"Developer")+(a.company?" · "+a.company:"")+
+    " · developer since "+String(a.created||"").slice(0,10)+(a.bio?" — "+a.bio:"");
+  $("#profDisplay").value=a.display;$("#profEmail").value=a.email||"";$("#profCompany").value=a.company||"";
+  $("#profWebsite").value=a.website||"";$("#profRole").value=a.role||"Developer";$("#profColor").value=a.color||"#6f5fe0";
   $("#profBio").value=a.bio||"";
   if(!$("#mfDev").value)$("#mfDev").value=a.company||a.display;
   if(!$("#gameDev").value)$("#gameDev").value=a.company||a.display;
@@ -312,10 +372,12 @@ $("#profileForm").addEventListener("submit",e=>{
     accountRole:isFounder({email:$("#profEmail").value})?"founder":"member",
     company:$("#profCompany").value.trim(),website:$("#profWebsite").value.trim(),
     role:$("#profRole").value,color:$("#profColor").value,bio:$("#profBio").value.trim()});
+  writeSessionCookie(account());
   renderIdentity();log("profile","profile updated");toast("Profile saved ✓");
 });
 $("#passForm").addEventListener("submit",async e=>{
   e.preventDefault();const a=account();
+  if(!a||!a.hash){toast("Password is managed on XTT Accounts until the full record syncs here");return}
   if(await hashPassword($("#passCurrent").value,a.salt)!==a.hash){toast("Current password is wrong");return}
   const salt=newSalt();saveAccount({salt,hash:await hashPassword($("#passNew").value,salt)});
   e.target.reset();log("account","password changed");toast("Password changed ✓");
@@ -348,7 +410,7 @@ $("#importFile").addEventListener("change",async e=>{
     const user=data.account.username,all=loadAccounts();
     if(all[user]&&!confirm("Replace the existing stored account @"+user+"?"))return;
     all[user]={...data.account,xuid:xuidOf({...data.account,username:user})};
-    store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);
+    store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);writeSessionCookie(all[user]);
     saveUser("projects",data.projects||[]);saveUser("tickets",data.tickets||[]);
     saveUser("bangs",data.bangs||[]);saveUser("settings",data.settings||{});saveUser("logs",data.logs||[]);
     showApp();log("account","account imported");toast("Account imported ✓");
@@ -359,7 +421,7 @@ $("#deleteAccountBtn").addEventListener("click",()=>{
   if(prompt("Type your username to delete your developer account:")!==currentUser){toast("Deletion cancelled");return}
   for(const k of["projects","tickets","bangs","settings","logs","keys"])store.del(userKey(k));
   const all=loadAccounts();delete all[currentUser];store.set(ACCOUNTS,all);
-  currentUser=null;store.del(SESSION);showAuth();setTab(false);toast("Developer account deleted");
+  currentUser=null;store.del(SESSION);clearSessionCookie();showAuth();setTab(false);toast("Developer account deleted");
 });
 
 /* ---------- stats / analytics ---------- */
@@ -832,11 +894,20 @@ function renderAll(){
      {username, since} record, and never compare "since" against today. */
   const savedRaw=store.get(SESSION,null);
   const saved=String((typeof savedRaw==="string"?savedRaw:(savedRaw||{}).username)||"").trim().toLowerCase();
-  if(saved&&loadAccounts()[saved]){currentUser=saved;
+  if(saved&&loadAccounts()[saved]){currentUser=saved;writeSessionCookie(loadAccounts()[saved]);
     if(new URLSearchParams(location.search).has("xuid"))
       history.replaceState(null,"",location.pathname+"?xuid="+
         encodeURIComponent(xuidOf(loadAccounts()[saved]))+(location.hash||"#overview"));
     showApp()}
+  else if(loginFromCookie()){
+    /* Signed in on accounts.xtt.one: cookie session, no sync needed. */
+    const acc=account();
+    if(new URLSearchParams(location.search).has("xuid")&&acc)
+      history.replaceState(null,"",location.pathname+"?xuid="+
+        encodeURIComponent(xuidOf(acc))+(location.hash||"#overview"));
+    showApp();
+    peerReady.then(()=>{importRegistryCache();if(currentUser)renderIdentity()});
+  }
   else{showAuth();setTab(true);updateAuthorizeLink();
     peerReady.then(()=>{importRegistryCache();updateAuthorizeLink()})}
 })();
