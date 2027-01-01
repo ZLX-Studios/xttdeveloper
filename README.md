@@ -38,7 +38,7 @@ generator, Submit a Game (XTTPLAY community games), App Manifest
 generator, public Link Builder, Search Bang Creator.
 
 Tools: Webhook Tester, JSON Formatter, Base64, UUID, Color Picker,
-Regex Tester, DNS Lookup (DoH), HTTP Checker, Console/Logs, Settings
+Regex Tester, DNS Lookup (DoH), HTTP Checker, Console, Logs (separate panel), Settings
 (clock format/timezone, accent, motion, export/import, delete account).
 
 The top bar shows a real-time clock (HH:MM:SS, date, Europe/Bucharest
@@ -53,8 +53,8 @@ top-left, violet accent, shine headline. No profanity on the page.
 ## Files
 
 - `index.html` — auth gate + whole portal (one page, hash routing)
-- `assets/css/main.css` — styles (`?v=14` cache-bust)
-- `assets/js/app.js` — all logic (`?v=14` cache-bust)
+- `assets/css/main.css` — styles (`?v=15` cache-bust)
+- `assets/js/app.js` — all logic (`?v=15` cache-bust)
 - `assets/js/founder-builder.js` — Website Builder generation (plan/HTML/ZIP)
 - `assets/img/xtt-logo-transparent.png` — canonical transparent logo
 - `404.html` — real 404; known section slugs bounce to the hash route
@@ -79,7 +79,7 @@ python3 -m http.server 8000
 - Account warning banner removed.
 - 39 sections: added JWT, URL tools, Markdown, Cron, Timestamp, Password, Hash, Diff, Meta Tags, Robots+Sitemap, Gradient/Shadow, QR, Lorem/Slug, Unit Converter.
 - Sign-in links to `https://accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select` (detected account preselected in the segment); authorize returns with a 30-minute proof the portal verifies (judged at arrival, local account checked before waiting on registry sync; expired / not-synced / invalid get distinct retry errors).
-- Cache `?v=14`.
+- Cache `?v=15`.
 
 ## Update: XUID
 - Authorize sign-in returns to `developer.xtt.one/?xuid=<XUID>#authorize/…`; the portal accepts `?xuid=`, keeps the account's canonical XUID in the URL (a mismatched value is replaced, not trusted). XUID is **never shown in the UI** (sidebar/profile show display name, then username/email; toasts/logs scrubbed) — only in `?xuid=`. Sessions never expire by date/year.
@@ -118,10 +118,14 @@ published automatically.
 `#console` command line (↑/↓ history; `help` is generated from the
 command table in `app.js`, `help <command>` explains one):
 `help`, `whoami`, `services`, `open <service>`, `status`, `clock`,
-`date`, `version`, `founder`, `pixie [question]`, `explore57 [query]`,
-`joke`, `echo`, `goto <section>`, `projects`, `keys`, `tickets`,
+`date`, `version`, `founder`, `pixie [question]` (Pixie CLI: inline chat for everyone
+signed in, local brain + mature filter, `/help` `/open` `/clear`
+`/exit`), `explore57 [query]`,
+`joke`, `echo`, `goto <section>`, `logs`, `projects`, `keys`, `tickets`,
 `uuid [count]`, `hash <text>`, `base64 encode|decode <text>`,
 `color [#hex]`, `theme [name|#hex]`, `storage`, `export [logs|account]`,
 `random [min max]`, `coin`, `dice [sides]`, `clear`.
+Console output is its own transcript; portal events go to the
+separate `#logs` panel. `clear` clears only the console.
 XUIDs never print; `storage` shows key sizes only, never values.
-Cache `?v=14`.
+Cache `?v=15`.

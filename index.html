@@ -12,7 +12,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
 <meta name="description" content="developer.xtt.one — the XTT developer portal. Register a free developer account, build with Pixie, XTT Search, XTTCHAT, XTT Docs and XTTPLAY.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=14">
+<link rel="stylesheet" href="/assets/css/main.css?v=15">
 </head>
 <body>
 <header class="topbar">
@@ -99,7 +99,8 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <a href="#regex" data-route="regex">.* Regex Tester</a>
       <a href="#dns" data-route="dns">◎ DNS Lookup</a>
       <a href="#http" data-route="http">↗ HTTP Checker</a>
-      <a href="#console" data-route="console">&gt;_ Console / Logs</a>
+      <a href="#console" data-route="console">&gt;_ Console</a>
+      <a href="#logs" data-route="logs">≡ Logs</a>
       <p class="nav-head">More tools</p>
       <a href="#jwt" data-route="jwt">⚿ JWT Decoder</a>
       <a href="#urltools" data-route="urltools">↗ URL Tools</a>
@@ -131,7 +132,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
         <a class="card" href="#projects"><span class="card-num" id="statProjects">0</span><span class="card-label">my projects</span></a>
         <a class="card" href="#keys"><span class="card-num" id="statKeys">0</span><span class="card-label">API keys saved</span></a>
         <a class="card" href="#support"><span class="card-num" id="statTickets">0</span><span class="card-label">support tickets</span></a>
-        <a class="card" href="#console"><span class="card-num" id="statLogs">0</span><span class="card-label">log entries</span></a>
+        <a class="card" href="#logs"><span class="card-num" id="statLogs">0</span><span class="card-label">log entries</span></a>
       </div>
       <h2>Quick actions</h2>
       <div class="btn-row">
@@ -195,7 +196,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <h1>Analytics</h1>
       <p class="lede">Local activity analytics for your developer account — real counts of what you do in this portal, stored only here. No visitor tracking exists to report, and this page won't invent any.</p>
       <div class="cards">
-        <a class="card" href="#console"><span class="card-num" id="anActions">0</span><span class="card-label">portal actions logged</span></a>
+        <a class="card" href="#logs"><span class="card-num" id="anActions">0</span><span class="card-label">portal actions logged</span></a>
         <a class="card" href="#projects"><span class="card-num" id="anProjects">0</span><span class="card-label">projects</span></a>
         <a class="card" href="#keys"><span class="card-num" id="anKeys">0</span><span class="card-label">keys managed</span></a>
         <a class="card" href="#support"><span class="card-num" id="anTickets">0</span><span class="card-label">tickets</span></a>
@@ -493,14 +494,20 @@ More detail here.</textarea></label>
     </section>
 
     <section class="panel" data-panel="console" hidden>
-      <h1>Console / Logs</h1>
-      <p class="lede">Your local portal log plus a tiny command line. Type <code>help</code> — try <code>services</code>, <code>clock</code>, <code>joke</code>.</p>
+      <h1>Console</h1>
+      <p class="lede">A tiny command line for everyone signed in. Type <code>help</code> — or <code>pixie</code> to chat with Pixie right here, CLI-style. Portal logs live separately under <a href="#logs">Logs</a>.</p>
       <pre class="result console-out" id="consoleOut" aria-live="polite"></pre>
       <form class="console-form" id="consoleForm" autocomplete="off">
-        <span aria-hidden="true">&gt;</span>
-        <input id="consoleInput" placeholder="help — services, clock, joke, theme pink…" aria-label="Console command">
+        <span id="consolePrompt" aria-hidden="true">&gt;</span>
+        <input id="consoleInput" placeholder="help — pixie, services, clock, joke…" aria-label="Console command">
         <button class="btn btn-small" type="submit">Run</button>
       </form>
+    </section>
+
+    <section class="panel" data-panel="logs" hidden>
+      <h1>Logs</h1>
+      <p class="lede">Your local portal log — account, tool and system events in this browser. Separate from the <a href="#console">Console</a> command line.</p>
+      <pre class="result console-out" id="logsOut" aria-live="polite"></pre>
       <div class="btn-row">
         <button class="btn" id="logExport" type="button">Export logs (.txt)</button>
         <button class="btn" id="logClear" type="button">Clear logs</button>
@@ -599,8 +606,8 @@ Build **free** things.
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="/assets/js/xtt-accounts-peer.js?v=14"></script>
-<script src="/assets/js/founder-builder.js?v=14"></script>
-<script src="/assets/js/app.js?v=14"></script>
+<script src="/assets/js/xtt-accounts-peer.js?v=15"></script>
+<script src="/assets/js/founder-builder.js?v=15"></script>
+<script src="/assets/js/app.js?v=15"></script>
 </body>
 </html>

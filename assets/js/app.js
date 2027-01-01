@@ -175,7 +175,7 @@ function log(kind,msg){
   while(logs.length>500)logs.shift();saveUser("logs",logs);renderLogs();renderStats();
 }
 function renderLogs(){
-  const out=$("#consoleOut");if(!out||!currentUser)return;
+  const out=$("#logsOut");if(!out||!currentUser)return;
   const logs=loadUser("logs",[]);
   /* scrubXuid also cleans log entries stored before XUIDs left the UI */
   out.textContent=logs.length?logs.map(l=>"["+l.t.slice(0,10)+" "+l.t.slice(11,19)+"] "+l.kind+"  "+scrubXuid(l.msg)).join("\n")
@@ -326,7 +326,7 @@ $("#logoutBtn").addEventListener("click",()=>{log("account","logged out");curren
 
 /* ---------- routing ---------- */
 const ROUTES=["overview","profile","projects","analytics","status","changelog","support","api","keys","embed",
- "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid","color","regex","dns","http","console","jwt","urltools","markdown","cron","timestamp","password","hash","diff","meta","seo","gradient","qr","lorem","convert","founder","settings"];
+ "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid","color","regex","dns","http","console","logs","jwt","urltools","markdown","cron","timestamp","password","hash","diff","meta","seo","gradient","qr","lorem","convert","founder","settings"];
 const TITLES={founder:"Founder Exclusive",api:"API Documentation",docstemplate:"Docs Template",gamesubmit:"Submit a Game",deeplink:"Link Builder",bang:"Bang Creator",http:"HTTP Checker",dns:"DNS Lookup",uuid:"UUID Generator",json:"JSON Formatter"};
 function route(){
   if(!currentUser)return;
@@ -339,6 +339,8 @@ function route(){
   if(name==="analytics")renderAnalytics();
   if(name==="overview")renderStats();
   if(name==="founder")renderFounderGate();
+  if(name==="console")renderConsole();
+  if(name==="logs")renderLogs();
   closeSidebar();window.scrollTo(0,0);
 }
 window.addEventListener("hashchange",route);
@@ -850,6 +852,93 @@ function consoleColorInfo(hex){
     " · contrast vs black "+vsBlack.toFixed(2)+":1 · vs white "+vsWhite.toFixed(2)+":1"+
     " · better text: "+(vsBlack>vsWhite?"black":"white");
 }
+
+/* Console transcript is its OWN thing — command input/output only.
+   Portal events go to the separate Logs panel via log(). */
+const consoleLines=["XTT Developer console — type help, or pixie to chat with Pixie here."];
+function renderConsole(){
+  const out=$("#consoleOut");if(!out)return;
+  out.textContent=consoleLines.join("\n");out.scrollTop=out.scrollHeight;
+}
+function consoleSay(msg){consoleLines.push(scrubXuid(String(msg)));renderConsole()}
+
+/* ---------- Pixie CLI ----------
+   `pixie` enters an inline chat, Gemini-CLI style, for everyone
+   signed in — no new tab, no key. Answers come from Pixie's real
+   local brain (XTT knowledge, maths, conversions, dates, jokes,
+   mature filter), loaded once from XTT Search so there's one
+   brain to maintain. If that script can't load, a small offline
+   fallback still answers basics and keeps the mature filter. */
+let pixieCli=false,pixieBrainPromise=null;
+const PIXIE_MATURE_FALLBACK="Sorry, I'm unable to help with mature topics. "+
+  "If there's anything else you'd like to know, feel free to ask!\n\n"+
+  "Think this was blocked by mistake? Contact XTT at "+
+  "helloitsmilan_@xtt.one or submit a ticket and we'll take a look.";
+function loadPixieBrain(){
+  if(window.XTTPixie&&window.XTTPixie.localAnswer)return Promise.resolve(window.XTTPixie);
+  if(!pixieBrainPromise)pixieBrainPromise=new Promise(resolve=>{
+    const s=document.createElement("script");
+    s.src="https://search.xtt.one/assets/js/pixie.js";
+    s.onload=()=>resolve(window.XTTPixie||null);
+    s.onerror=()=>{pixieBrainPromise=null;resolve(null)};
+    document.head.appendChild(s);
+  });
+  return pixieBrainPromise;
+}
+function pixieFallback(q){
+  const s=q.toLowerCase();
+  if(/\b(porn|nsfw|hentai|erotic|sexy|explicit|naughty|dirty talk|nudes?)\b/.test(s)||
+     /\b(mature|adult) (topics?|content|stuff|talk)\b/.test(s)||/(^|\s)18\+(?=$|[\s?.!,])/.test(s))
+    return PIXIE_MATURE_FALLBACK;
+  if(/^(hi|hello|hey|yo)\b/.test(s))return "Hey! I'm Pixie ✨ Ask me about XTT, maths, or tell me a joke. (/help for commands)";
+  if(/who are you|your name/.test(s))return "I'm Pixie, the AI in XTT Search — here in CLI form, free forever.";
+  if(/knock knock/.test(s))return "Who's there?";
+  return "My full brain didn't load (network?), so I'm on tiny offline mode. "+
+    "Try again in a moment, or open the full Pixie with /open.";
+}
+async function pixieAnswer(q){
+  const brain=await loadPixieBrain();
+  if(brain){
+    const local=brain.localAnswer(q);
+    if(local)return local.text||local.headline||"";
+    if(/^(hi|hello|hey|yo)\b/i.test(q))
+      return "Hey! I'm Pixie ✨ Ask me about XTT, maths, conversions, dates — or a knock-knock joke.";
+    if(/who are you|your name/i.test(q))
+      return "I'm Pixie, the AI in XTT Search — this is my CLI. Same brain, terminal outfit.";
+    return "That one's beyond my local CLI brain. Try XTT questions, maths (15% of 200), "+
+      "conversions, dates, or /open for the full Pixie with web answers.";
+  }
+  return pixieFallback(q);
+}
+function setPixieCli(on){
+  pixieCli=on;
+  const prompt=$("#consolePrompt"),input=$("#consoleInput");
+  if(prompt)prompt.textContent=on?"✦":"›";
+  if(input)input.placeholder=on?"Ask Pixie…  (/help, /exit)":"help — pixie, services, clock, joke…";
+}
+async function enterPixieCli(firstQuestion,say){
+  setPixieCli(true);
+  say("✦ Pixie CLI — chat with Pixie, right here. Free, no key, for everyone.\n"+
+      "   Ask about XTT, maths, conversions, dates, jokes.\n"+
+      "   /help commands · /open full Pixie · /clear · /exit back to console");
+  if(firstQuestion)say("✦ "+await pixieAnswer(firstQuestion));
+}
+async function pixieCliInput(raw,say){
+  if(raw.startsWith("/")){
+    const cmd=raw.slice(1).trim().toLowerCase();
+    if(cmd==="exit"||cmd==="quit"){setPixieCli(false);say("✦ Pixie CLI closed. Back in the developer console — type help.");return}
+    if(cmd==="clear"){consoleLines.length=0;renderConsole();say("✦ Pixie CLI — /help for commands, /exit to leave.");return}
+    if(cmd==="help"){say("✦ Pixie CLI commands:\n"+
+      "- just type to chat (XTT, maths, conversions, dates, knock-knock jokes)\n"+
+      "- /open — full Pixie on XTT Search (web answers, your own key)\n"+
+      "- /clear — clear this chat\n- /exit — back to the developer console");return}
+    if(cmd==="open"){window.open("https://search.xtt.one/pixie/","_blank","noopener");
+      say("✦ opening full Pixie ↗ (you're still in the CLI here)");return}
+    say("✦ unknown command /"+cmd+" — try /help");return;
+  }
+  say("✦ "+await pixieAnswer(raw));
+}
+
 const CONSOLE_COMMANDS={
   help:{usage:"help [command]",desc:"list commands, or explain one",run(arg,say){
     const one=arg.trim().toLowerCase();
@@ -887,10 +976,10 @@ const CONSOLE_COMMANDS={
     if(isFounder(account())){say("★ Founder Exclusive unlocked — Website Builder, powered by Pixel. Opening it…");
       location.hash="#founder"}
     else say("🔒 Founder Exclusive is locked — Website Builder is for the Founder account only.");}},
-  pixie:{usage:"pixie [question]",desc:"ask Pixie (opens XTT Search)",run(arg,say){
-    const q=arg.trim();
-    window.open("https://search.xtt.one/pixie/"+(q?"?q="+encodeURIComponent(q):""),"_blank","noopener");
-    say(q?"asking Pixie: "+q+" ↗":"opening Pixie ↗");}},
+  pixie:{usage:"pixie [question]",desc:"Pixie CLI — chat inline, /exit to leave",async run(arg,say){
+    await enterPixieCli(arg.trim(),say);}},
+  logs:{usage:"logs",desc:"open the separate Logs panel",run(arg,say){
+    say(loadUser("logs",[]).length+" log entr(ies) — opening Logs…");location.hash="#logs";}},
   explore57:{usage:"explore57 [query]",desc:"explore57, the XTT Search engine",run(arg,say){
     const q=arg.trim();
     if(q){window.open("https://search.xtt.one/keyword:"+encodeURIComponent(q).replace(/%20/g,"+"),"_blank","noopener");
@@ -960,17 +1049,19 @@ const CONSOLE_COMMANDS={
   dice:{usage:"dice [sides]",desc:"roll a die",run(arg,say){
     const sides=Math.min(1000,Math.max(2,Number(arg)||6));
     say("🎲 "+(1+Math.floor(Math.random()*sides))+" (d"+sides+")");}},
-  clear:{usage:"clear",desc:"clear the console log",run(arg,say){
-    saveUser("logs",[]);renderLogs();renderStats();}}
+  clear:{usage:"clear",desc:"clear the console (logs are separate)",run(arg,say){
+    consoleLines.length=0;renderConsole();}}
 };
 $("#consoleForm").addEventListener("submit",async e=>{
   e.preventDefault();const input=$("#consoleInput"),raw=input.value.trim();input.value="";
   if(!raw)return;
   consoleHistory.push(raw);consoleHistIdx=consoleHistory.length;
+  const say=consoleSay;
+  say((pixieCli?"you › ":"> ")+raw);
+  if(pixieCli){try{await pixieCliInput(raw,say)}catch(err){say("✦ "+err.message)}return}
   const splitAt=raw.search(/\s/);
   const cmd=(splitAt<0?raw:raw.slice(0,splitAt)).toLowerCase();
   const arg=splitAt<0?"":raw.slice(splitAt+1).trim();
-  const say=m=>log("console",m);
   const entry=CONSOLE_COMMANDS[cmd];
   if(!entry){say("unknown command: "+cmd+" (try help)");return}
   try{await entry.run(arg,say)}catch(err){say(cmd+" failed: "+err.message)}
