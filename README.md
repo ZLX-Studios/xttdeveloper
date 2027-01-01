@@ -77,9 +77,9 @@ python3 -m http.server 8000
 - No link to the main xtt.one website; portal focuses only on developing.
 - Account warning banner removed.
 - 39 sections: added JWT, URL tools, Markdown, Cron, Timestamp, Password, Hash, Diff, Meta Tags, Robots+Sitemap, Gradient/Shadow, QR, Lorem/Slug, Unit Converter.
-- Sign-in links to `https://accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select` (detected account preselected in the segment); authorize returns with a 5-minute proof the portal verifies.
-- Cache `?v=10`.
+- Sign-in links to `https://accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select` (detected account preselected in the segment); authorize returns with a 30-minute proof the portal verifies (judged at arrival, local account checked before waiting on registry sync; expired / not-synced / invalid get distinct retry errors).
+- Cache `?v=11`.
 
 ## Update: XUID
-- Authorize sign-in returns to `developer.xtt.one/?xuid=<XUID>#authorize/…`; the portal accepts `?xuid=`, keeps the account's canonical XUID in the URL (a mismatched value is replaced, not trusted), and shows it in the sidebar chip + profile.
+- Authorize sign-in returns to `developer.xtt.one/?xuid=<XUID>#authorize/…`; the portal accepts `?xuid=`, keeps the account's canonical XUID in the URL (a mismatched value is replaced, not trusted). XUID is **never shown in the UI** (sidebar/profile show display name, then username/email; toasts/logs scrubbed) — only in `?xuid=`. Sessions never expire by date/year.
 - Developer registration generates a stable `xauth-…` XUID stored in the account record (same XUID as XTT Accounts for the same account). Existing legacy `XTT-…` XUIDs migrate to `xauth-…` with the same suffix on read/sync.

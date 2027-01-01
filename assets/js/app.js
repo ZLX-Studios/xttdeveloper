@@ -9,7 +9,10 @@ const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??
  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast("Storage blocked by browser")}},
  del(k){try{localStorage.removeItem(k)}catch(e){}}};
 let toastTimer=null;
-function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2600)}
+/* XUIDs never appear in UI copy (toasts/logs/profile) — only in ?xuid=. */
+const scrubXuid=s=>String(s).replace(/\s*·?\s*XUID\s+(?:xauth|XTT)-[A-Za-z0-9]{8,24}/gi,"")
+  .replace(/\b(?:xauth|XTT)-[A-Za-z0-9]{8,24}\b/gi,"").replace(/\s{2,}/g," ").trim();
+function toast(m){const t=$("#toast");t.textContent=scrubXuid(m);t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2600)}
 async function copyText(text,label){try{await navigator.clipboard.writeText(text);toast((label||"Copied")+" ✓");log("copy",label||"text copied")}catch(e){toast("Copy failed — select and copy manually")}}
 function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"text/plain"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 
@@ -132,13 +135,14 @@ function account(){return loadAccounts()[currentUser]||null}
 function saveAccount(patch){const all=loadAccounts();all[currentUser]={...all[currentUser],...patch};store.set(ACCOUNTS,all)}
 function log(kind,msg){
   if(!currentUser)return;
-  const logs=loadUser("logs",[]);logs.push({t:new Date().toISOString(),kind,msg:String(msg)});
+  const logs=loadUser("logs",[]);logs.push({t:new Date().toISOString(),kind,msg:scrubXuid(msg)});
   while(logs.length>500)logs.shift();saveUser("logs",logs);renderLogs();renderStats();
 }
 function renderLogs(){
   const out=$("#consoleOut");if(!out||!currentUser)return;
   const logs=loadUser("logs",[]);
-  out.textContent=logs.length?logs.map(l=>"["+l.t.slice(0,10)+" "+l.t.slice(11,19)+"] "+l.kind+"  "+l.msg).join("\n")
+  /* scrubXuid also cleans log entries stored before XUIDs left the UI */
+  out.textContent=logs.length?logs.map(l=>"["+l.t.slice(0,10)+" "+l.t.slice(11,19)+"] "+l.kind+"  "+scrubXuid(l.msg)).join("\n")
     :"No log entries yet. Use a tool and it will show up here.";
   out.scrollTop=out.scrollHeight;
 }
@@ -203,29 +207,59 @@ $("#registerForm").addEventListener("submit",async e=>{
 });
 /* Sign-in is its own page: accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select
    If a developer account is already detected here, preselect it in the literal segment. */
-function updateAuthorizeLink(){
+function updateAuthorizeLink(preferred){
   const link=$("#authorizeLink");if(!link)return;
   const known=Object.keys(loadAccounts());
-  const seg=known.length?encodeURIComponent(known[0]):"[account]";
+  const seg=preferred?encodeURIComponent(preferred):known.length?encodeURIComponent(known[0]):"[account]";
   link.href="https://accounts.xtt.one/authorize/?id=#DEVELOPER%/"+seg+"/account.select";
 }
 updateAuthorizeLink();
 const shaHex=str=>Array.from(xttSha256(enc.encode(str))).map(b=>b.toString(16).padStart(2,"0")).join("");
+/* Authorize proof window: 30 minutes either way (clock skew / slow or
+   backgrounded tabs / registry sync must not eat a 5-minute window).
+   Sessions themselves never expire by date/year. */
+const AUTHORIZE_PROOF_WINDOW_MS=30*60*1000;
+function authorizeProofState(acc,username,ts,proof,now){
+  if(!acc||!acc.hash)return "not-synced";
+  if(shaHex(acc.hash+":"+username+":"+ts)!==proof)return "invalid";
+  if(!Number.isFinite(ts)||Math.abs(now-ts)>AUTHORIZE_PROOF_WINDOW_MS)return "expired";
+  return "ok";
+}
 async function handleAuthorizeReturn(){
   const m=(location.hash||"").match(/^#authorize\/([^/]+)\/(\d+)\/([0-9a-f]{64})$/i);
   if(!m)return false;
   const username=decodeURIComponent(m[1]).toLowerCase(),ts=Number(m[2]),proof=m[3].toLowerCase();
-  await peerReady;importRegistryCache();
-  const acc=findLocalAccount(username);
-  const ok=acc&&Math.abs(Date.now()-ts)<5*60*1000&&shaHex(acc.hash+":"+username+":"+ts)===proof;
+  /* Judge the proof against arrival time, and check the local account
+     FIRST: awaiting the peer registry before the window check let a slow
+     election/sync (or a backgrounded New Year tab) expire a fresh proof. */
+  const arrivedAt=Date.now();
+  let acc=findLocalAccount(username);
+  let state=authorizeProofState(acc,username,ts,proof,arrivedAt);
+  if(state==="not-synced"||state==="invalid"){
+    /* Account may only exist in the registry / local hash may be stale:
+       give sync one bounded chance, then re-check against arrival time. */
+    await Promise.race([peerReady,new Promise(r=>setTimeout(r,12000))]);
+    importRegistryCache();
+    acc=findLocalAccount(username)||acc;
+    state=authorizeProofState(acc,username,ts,proof,arrivedAt);
+  }
+  const ok=state==="ok";
   /* ?xuid= from the authorize redirect: shown in the URL, but the account
      record is the source of truth — a mismatched value is replaced with
      the account's real XUID rather than trusted. */
   const xuid=acc?xuidOf(acc):normXuid(new URLSearchParams(location.search).get("xuid"));
   history.replaceState(null,"",location.pathname+(xuid?"?xuid="+encodeURIComponent(xuid):"")+"#overview");
-  if(!ok){showAuth();setTab(true);const e=$("#loginError");if(e)e.textContent="Authorize link expired or account not synced yet. Sign in again.";return true}
+  if(!ok){showAuth();setTab(true);updateAuthorizeLink(username);
+    const e=$("#loginError");
+    if(e)e.textContent=(state==="expired"
+      ?"That sign-in link expired (links last 30 minutes)."
+      :state==="not-synced"
+      ?"Your account hasn't synced to this browser yet — the registry may be offline."
+      :"That sign-in link couldn't be verified.")
+      +" Tap \u201CSign in with XTT Account\u201D to try again; a fresh link is generated each time.";
+    return true}
   currentUser=username;store.set(SESSION,currentUser);showApp();
-  log("account","signed in via XTT Account authorize · XUID "+xuidOf(acc));
+  log("account","signed in via XTT Account authorize");
   toast(isFounder(acc)?"Welcome back, Founder ★":"Welcome back ✓");return true;
 }
 $("#logoutBtn").addEventListener("click",()=>{log("account","logged out");currentUser=null;store.del(SESSION);showAuth();setTab(true)});
@@ -259,11 +293,12 @@ function initials(name){return (name||"?").trim().split(/\s+/).slice(0,2).map(w=
 function renderIdentity(){
   const a=account();if(!a)return;
   $("#devName").textContent=a.display;
-  $("#devHandle").textContent="@"+a.username+(isFounder(a)?" · ★ Founder":"")+" · "+xuidOf(a);
+  /* Display name above, username/email below. No XUID in the UI. */
+  $("#devHandle").textContent="@"+a.username+(a.email?" · "+a.email:"")+(isFounder(a)?" · ★ Founder":"");
   $("#welcomeName").textContent=a.display;
   for(const id of["#devAvatar","#profileAvatar"]){const el=$(id);el.textContent=initials(a.display);el.style.background=a.color||"#6f5fe0"}
   $("#profileDisplay").textContent=a.display;
-  $("#profileMeta").textContent=(isFounder(a)?"★ Founder of XTT · ":"")+"@"+a.username+" · XUID "+xuidOf(a)+" · "+a.role+(a.company?" · "+a.company:"")+
+  $("#profileMeta").textContent=(isFounder(a)?"★ Founder of XTT · ":"")+"@"+a.username+(a.email?" · "+a.email:"")+" · "+a.role+(a.company?" · "+a.company:"")+
     " · developer since "+a.created.slice(0,10)+(a.bio?" — "+a.bio:"");
   $("#profDisplay").value=a.display;$("#profEmail").value=a.email;$("#profCompany").value=a.company||"";
   $("#profWebsite").value=a.website||"";$("#profRole").value=a.role;$("#profColor").value=a.color||"#6f5fe0";
@@ -301,7 +336,7 @@ $("#exportBtn").addEventListener("click",()=>{
   const a=account();if(!a)return;
   const data={format:"xtt-developer-account",version:1,exported:new Date().toISOString(),
     account:a,projects:loadUser("projects",[]),tickets:loadUser("tickets",[]),
-    bangs:loadUser("bangs",[]),settings:settings(),logs:loadUser("logs",[])};
+    bangs:loadUser("bangs",[]),settings:settings(),logs:loadUser("logs",[]).map(l=>({...l,msg:scrubXuid(l.msg)}))};
   download(currentUser+".xttdeveloper.json",JSON.stringify(data,null,2),"application/json");
   log("account","account exported (no API keys included)");
 });
@@ -793,7 +828,10 @@ function renderAll(){
 }
 (async function init(){
   if(await handleAuthorizeReturn())return;
-  const saved=String(store.get(SESSION,null)||"").trim().toLowerCase();
+  /* Sessions never expire by date/year: accept a plain username or a
+     {username, since} record, and never compare "since" against today. */
+  const savedRaw=store.get(SESSION,null);
+  const saved=String((typeof savedRaw==="string"?savedRaw:(savedRaw||{}).username)||"").trim().toLowerCase();
   if(saved&&loadAccounts()[saved]){currentUser=saved;
     if(new URLSearchParams(location.search).has("xuid"))
       history.replaceState(null,"",location.pathname+"?xuid="+
