@@ -808,24 +808,181 @@ $("#httpForm").addEventListener("submit",async e=>{
 });
 
 /* ---------- console ---------- */
-$("#consoleForm").addEventListener("submit",e=>{
+/* Extra commands: help is generated from this table, so the list the
+   user sees always matches what actually runs. XUIDs never print
+   (whoami/storage show names and counts only), no main-site links,
+   no internal install/hidden-app details. */
+const CONSOLE_SERVICES=[
+  ["chat","XTTCHAT","https://chat.xtt.one/"],
+  ["docs","XTT Docs","https://docs.xtt.one/index/"],
+  ["search","XTT Search (explore57)","https://search.xtt.one/"],
+  ["pixie","Pixie","https://search.xtt.one/pixie/"],
+  ["explore57","explore57","https://search.xtt.one/explore57/"],
+  ["download","XTT Download","https://download.xtt.one/"],
+  ["developer","XTT Developer","https://developer.xtt.one/"],
+  ["accounts","XTT Accounts","https://accounts.xtt.one/"]];
+const CONSOLE_JOKES=[
+  "Why do programmers prefer dark mode? Because light attracts bugs.",
+  "Knock knock. Who's there? Cache. Cache who? Cache me if you can — I already loaded.",
+  "There are only 10 types of developers: those who understand binary and those who don't.",
+  "Why did the developer go broke? He used up all his cache.",
+  "A SQL query walks into a bar, sees two tables and asks: mind if I join you?",
+  "Why do Java developers wear glasses? Because they don't C#.",
+  "Pixie searched for a better joke. explore57 is still ranking the results.",
+  "Free forever means the joke budget is exactly zero. You're welcome."];
+let consoleJokeIdx=Math.floor(Math.random()*CONSOLE_JOKES.length);
+const consoleHistory=[];let consoleHistIdx=-1;
+function consoleVersion(){
+  const s=document.querySelector('script[src*="app.js"]');
+  const m=s&&s.getAttribute("src").match(/[?&]v=(\d+)/);
+  return "XTT Developer Portal · build v"+(m?m[1]:"?")+" · free forever";
+}
+function consoleColorInfo(hex){
+  const clean=String(hex||"").trim().replace(/^#?([0-9a-f]{3})$/i,(m,g)=>"#"+[...g].map(c=>c+c).join(""))
+    .replace(/^([0-9a-f]{6})$/i,"#$1").toLowerCase();
+  if(!/^#[0-9a-f]{6}$/.test(clean))return null;
+  const[r,g,b]=hexRgb(clean),max=Math.max(r,g,b),min=Math.min(r,g,b),l=(max+min)/510;
+  let h=0;const d=max-min;
+  if(d){h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;h=Math.round(h*60);if(h<0)h+=360}
+  const s=d?Math.round(d/(1-Math.abs(2*l-1))/255*100):0;
+  const lum=luminance(r,g,b),vsBlack=(lum+0.05)/0.05,vsWhite=1.05/(lum+0.05);
+  return clean.toUpperCase()+" · rgb("+r+", "+g+", "+b+") · hsl("+h+", "+s+"%, "+Math.round(l*100)+"%)"+
+    " · contrast vs black "+vsBlack.toFixed(2)+":1 · vs white "+vsWhite.toFixed(2)+":1"+
+    " · better text: "+(vsBlack>vsWhite?"black":"white");
+}
+const CONSOLE_COMMANDS={
+  help:{usage:"help [command]",desc:"list commands, or explain one",run(arg,say){
+    const one=arg.trim().toLowerCase();
+    if(one){const c=CONSOLE_COMMANDS[one];
+      say(c?c.usage+" — "+c.desc:"unknown command: "+one+" (try help)");return}
+    say("XTT Developer console — commands:\n"+Object.values(CONSOLE_COMMANDS)
+      .map(c=>"- "+c.usage+" — "+c.desc).join("\n")+
+      "\nTip: ↑/↓ recalls previous commands.");}},
+  whoami:{usage:"whoami",desc:"who you are signed in as",run(arg,say){
+    const a=account()||{};
+    say((a.display||currentUser)+" · @"+currentUser+(a.email?" · "+a.email:"")+
+      " · "+(a.role||"Developer")+(isFounder(a)?" · ★ Founder":"")+
+      (a.created?" · developer since "+String(a.created).slice(0,10):""));}},
+  services:{usage:"services",desc:"list XTT services",run(arg,say){
+    say("XTT services (open <name> to visit):\n"+CONSOLE_SERVICES
+      .map(s=>"- "+s[0]+" — "+s[1]+" · "+s[2]).join("\n"));}},
+  open:{usage:"open <service>",desc:"open a service in a new tab",run(arg,say){
+    const name=arg.trim().toLowerCase();
+    const hit=CONSOLE_SERVICES.find(s=>s[0]===name);
+    if(!hit){say("unknown service: "+(name||"(none)")+" — try: "+CONSOLE_SERVICES.map(s=>s[0]).join(", "));return}
+    window.open(hit[2],"_blank","noopener");say("opening "+hit[1]+" ↗");}},
+  status:{usage:"status",desc:"check XTT services are reachable",async run(arg,say){
+    say("checking "+SITES.length+" services…");
+    const rows=await Promise.all(SITES.map(async([name,url])=>{
+      const r=await probe(url);return"- "+name+": "+r.label+" · "+r.ms+" ms"}));
+    say(rows.join("\n"));}},
+  clock:{usage:"clock",desc:"real-time clock, Bucharest + local",run(arg,say){
+    const d=new Date(),h12=settings().clock==="12";
+    say("Bucharest "+fmtTime(d,"Europe/Bucharest",h12)+" · local "+fmtTime(d,null,h12)+
+      " · "+new Intl.DateTimeFormat("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Bucharest"}).format(d));}},
+  date:{usage:"date",desc:"today's date and time",run(arg,say){
+    say(new Date().toString()+" · Bucharest "+fmtTime(new Date(),"Europe/Bucharest",false));}},
+  version:{usage:"version",desc:"portal build version",run(arg,say){say(consoleVersion())}},
+  founder:{usage:"founder",desc:"Founder Exclusive status",run(arg,say){
+    if(isFounder(account())){say("★ Founder Exclusive unlocked — Website Builder, powered by Pixel. Opening it…");
+      location.hash="#founder"}
+    else say("🔒 Founder Exclusive is locked — Website Builder is for the Founder account only.");}},
+  pixie:{usage:"pixie [question]",desc:"ask Pixie (opens XTT Search)",run(arg,say){
+    const q=arg.trim();
+    window.open("https://search.xtt.one/pixie/"+(q?"?q="+encodeURIComponent(q):""),"_blank","noopener");
+    say(q?"asking Pixie: "+q+" ↗":"opening Pixie ↗");}},
+  explore57:{usage:"explore57 [query]",desc:"explore57, the XTT Search engine",run(arg,say){
+    const q=arg.trim();
+    if(q){window.open("https://search.xtt.one/keyword:"+encodeURIComponent(q).replace(/%20/g,"+"),"_blank","noopener");
+      say("searching explore57: "+q+" ↗")}
+    else{window.open("https://search.xtt.one/explore57/","_blank","noopener");say("opening explore57 ↗")}}},
+  joke:{usage:"joke",desc:"a joke, free forever",run(arg,say){
+    say(CONSOLE_JOKES[consoleJokeIdx++%CONSOLE_JOKES.length])}},
+  echo:{usage:"echo <text>",desc:"print text back",run(arg,say){say(arg||"")}},
+  goto:{usage:"goto <section>",desc:"jump to a portal section",run(arg,say){
+    const name=arg.trim().toLowerCase();
+    if(ROUTES.includes(name))location.hash="#"+name;
+    else say("unknown section: "+(name||"(none)")+" — sections: "+ROUTES.join(", "));}},
+  projects:{usage:"projects",desc:"your project names",run(arg,say){
+    say(loadUser("projects",[]).map(p=>p.name).join(", ")||"no projects")}},
+  keys:{usage:"keys",desc:"how many API keys are saved",run(arg,say){
+    say(loadUser("keys",[]).length+" key(s) saved (masked, obviously)")}},
+  tickets:{usage:"tickets",desc:"open support tickets",run(arg,say){
+    say(loadUser("tickets",[]).filter(t=>t.status==="Open").length+" open ticket(s)")}},
+  uuid:{usage:"uuid [count]",desc:"generate UUIDs (1-20)",run(arg,say){
+    const n=Math.min(20,Math.max(1,Number(arg)||1));
+    say(Array.from({length:n},makeUuid).join("\n"));}},
+  hash:{usage:"hash <text>",desc:"SHA-256 of text",run(arg,say){
+    say(arg?"SHA-256: "+shaHex(arg):"usage: hash <text>")}},
+  base64:{usage:"base64 encode|decode <text>",desc:"Base64 encode/decode",run(arg,say){
+    const m=arg.match(/^(encode|decode)\s+([\s\S]+)$/i);
+    const mode=m?m[1].toLowerCase():"encode",text=m?m[2]:arg;
+    if(!text){say("usage: base64 encode|decode <text>");return}
+    try{say(mode==="encode"
+      ?btoa(String.fromCharCode(...enc.encode(text)))
+      :new TextDecoder().decode(fromB64(text.trim())))}
+    catch(e){say("Base64 "+mode+" failed: "+(mode==="decode"?"not valid Base64.":e.message))}}},
+  color:{usage:"color [#hex]",desc:"color values + contrast (default: accent)",run(arg,say){
+    const info=consoleColorInfo(arg.trim()||settings().accent);
+    say(info||"usage: color #191919 (3 or 6 hex digits)");}},
+  theme:{usage:"theme [name|#hex]",desc:"show or set the accent color",run(arg,say){
+    const names={violet:"#9b8cff",purple:"#9b8cff",pink:"#ff8fb2",blue:"#4da3ff",
+      green:"#3ddc97",orange:"#ffb86b",red:"#ff6b6b",grey:"#191919",gray:"#191919",white:"#ffffff"};
+    const want=arg.trim().toLowerCase();
+    if(!want){say("accent: "+settings().accent+" — set with theme <name|#hex>; names: "+
+      Object.keys(names).join(", "));return}
+    const hex=names[want]||(consoleColorInfo(want)?want.replace(/^#?/,"#"):"");
+    if(!hex){say("unknown theme: "+want+" — try a name ("+Object.keys(names).join(", ")+") or #hex");return}
+    saveUser("settings",{...settings(),accent:hex});applySettings();
+    say("accent set to "+hex+" ✓");}},
+  storage:{usage:"storage",desc:"local portal storage (sizes only)",run(arg,say){
+    let total=0;const rows=[];
+    try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);
+      if(!k||!k.startsWith("xttdev."))continue;
+      const bytes=(localStorage.getItem(k)||"").length;total+=bytes;
+      rows.push("- "+k+": "+bytes+" B")}}catch(e){}
+    say("portal storage in this browser: "+total+" B across "+rows.length+" key(s)"+
+      (rows.length?"\n"+rows.sort().join("\n"):"")+
+      "\nprojects "+loadUser("projects",[]).length+" · keys "+loadUser("keys",[]).length+
+      " · tickets "+loadUser("tickets",[]).length+" · logs "+loadUser("logs",[]).length);}},
+  export:{usage:"export [logs|account]",desc:"download logs (default) or account file",run(arg,say){
+    const what=arg.trim().toLowerCase()||"logs";
+    if(what==="logs"){$("#logExport").click();say("logs exported (.txt) ✓")}
+    else if(what==="account"){$("#exportBtn").click();say("account export started ✓")}
+    else say("usage: export [logs|account]");}},
+  random:{usage:"random [min max]",desc:"random number",run(arg,say){
+    const nums=arg.trim()?arg.trim().split(/\s+/).map(Number).filter(n=>Number.isFinite(n)):[];
+    let lo=1,hi=100;
+    if(nums.length===1)hi=nums[0];else if(nums.length>=2){lo=nums[0];hi=nums[1]}
+    if(hi<lo)[lo,hi]=[hi,lo];
+    say(String(lo+Math.floor(Math.random()*(hi-lo+1)))+" ("+lo+"-"+hi+")");}},
+  coin:{usage:"coin",desc:"flip a coin",run(arg,say){say(Math.random()<0.5?"heads":"tails")}},
+  dice:{usage:"dice [sides]",desc:"roll a die",run(arg,say){
+    const sides=Math.min(1000,Math.max(2,Number(arg)||6));
+    say("🎲 "+(1+Math.floor(Math.random()*sides))+" (d"+sides+")");}},
+  clear:{usage:"clear",desc:"clear the console log",run(arg,say){
+    saveUser("logs",[]);renderLogs();renderStats();}}
+};
+$("#consoleForm").addEventListener("submit",async e=>{
   e.preventDefault();const input=$("#consoleInput"),raw=input.value.trim();input.value="";
   if(!raw)return;
-  const [cmd,...rest]=raw.split(/\s+/),arg=rest.join(" ");
+  consoleHistory.push(raw);consoleHistIdx=consoleHistory.length;
+  const splitAt=raw.search(/\s/);
+  const cmd=(splitAt<0?raw:raw.slice(0,splitAt)).toLowerCase();
+  const arg=splitAt<0?"":raw.slice(splitAt+1).trim();
   const say=m=>log("console",m);
-  switch(cmd.toLowerCase()){
-    case "help":say("commands: help, whoami, date, uuid, projects, keys, tickets, goto <section>, echo <text>, clear");break;
-    case "whoami":say("@"+currentUser+" ("+(account()||{}).display+")");break;
-    case "date":say(new Date().toString()+" · Bucharest "+fmtTime(new Date(),"Europe/Bucharest",false));break;
-    case "uuid":say(makeUuid());break;
-    case "projects":say(loadUser("projects",[]).map(p=>p.name).join(", ")||"no projects");break;
-    case "keys":say(loadUser("keys",[]).length+" key(s) saved (masked, obviously)");break;
-    case "tickets":say(loadUser("tickets",[]).filter(t=>t.status==="Open").length+" open ticket(s)");break;
-    case "goto":if(ROUTES.includes(arg))location.hash="#"+arg;else say("unknown section: "+arg);break;
-    case "echo":say(arg);break;
-    case "clear":saveUser("logs",[]);renderLogs();renderStats();break;
-    default:say("unknown command: "+cmd+" (try help)");
-  }
+  const entry=CONSOLE_COMMANDS[cmd];
+  if(!entry){say("unknown command: "+cmd+" (try help)");return}
+  try{await entry.run(arg,say)}catch(err){say(cmd+" failed: "+err.message)}
+});
+$("#consoleInput").addEventListener("keydown",e=>{
+  if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+  if(!consoleHistory.length)return;
+  e.preventDefault();
+  consoleHistIdx=e.key==="ArrowUp"
+    ?Math.max(0,consoleHistIdx-1)
+    :Math.min(consoleHistory.length,consoleHistIdx+1);
+  e.target.value=consoleHistory[consoleHistIdx]||"";
 });
 $("#logExport").addEventListener("click",()=>{
   download("xtt-developer-logs.txt",loadUser("logs",[]).map(l=>l.t+" "+l.kind+" "+l.msg).join("\n"));
