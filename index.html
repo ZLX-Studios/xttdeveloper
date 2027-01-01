@@ -12,7 +12,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
 <meta name="description" content="developer.xtt.one — the XTT developer portal. Register a free developer account, build with Pixie, XTT Search, XTTCHAT, XTT Docs and XTTPLAY.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=15">
+<link rel="stylesheet" href="/assets/css/main.css?v=16">
 </head>
 <body>
 <header class="topbar">
@@ -496,9 +496,9 @@ More detail here.</textarea></label>
     <section class="panel" data-panel="console" hidden>
       <h1>Console</h1>
       <p class="lede">A tiny command line for everyone signed in. Type <code>help</code> — or <code>pixie</code> to chat with Pixie right here, CLI-style. Portal logs live separately under <a href="#logs">Logs</a>.</p>
-      <pre class="result console-out" id="consoleOut" aria-live="polite"></pre>
+      <div class="result console-out" id="consoleOut" aria-live="polite" role="log" aria-label="Console output"></div>
       <form class="console-form" id="consoleForm" autocomplete="off">
-        <span id="consolePrompt" aria-hidden="true">&gt;</span>
+        <span id="consolePrompt" aria-hidden="true">xttdev ›</span>
         <input id="consoleInput" placeholder="help — pixie, services, clock, joke…" aria-label="Console command">
         <button class="btn btn-small" type="submit">Run</button>
       </form>
@@ -606,8 +606,8 @@ Build **free** things.
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="/assets/js/xtt-accounts-peer.js?v=15"></script>
-<script src="/assets/js/founder-builder.js?v=15"></script>
-<script src="/assets/js/app.js?v=15"></script>
+<script src="/assets/js/xtt-accounts-peer.js?v=16"></script>
+<script src="/assets/js/founder-builder.js?v=16"></script>
+<script src="/assets/js/app.js?v=16"></script>
 </body>
 </html>

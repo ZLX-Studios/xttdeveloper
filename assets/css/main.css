@@ -114,10 +114,33 @@ textarea{resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,
 .shade{width:52px;height:52px;border-radius:10px;border:1px solid var(--line);cursor:pointer;padding:0}
 .shade:hover{outline:2px solid var(--accent)}
 
-/* Console */
-.console-out{height:300px;overflow-y:auto}
+/* Console — organized terminal transcript, no wall of text */
+.console-out{height:420px;overflow-y:auto;white-space:normal;
+  display:flex;flex-direction:column;gap:14px;padding:18px}
+#logsOut{white-space:pre-wrap;height:300px}
+.cli-block{border-left:2px solid var(--line);padding:2px 0 2px 14px;max-width:72ch}
+.cli-user{border-left-color:var(--muted)}
+.cli-pixie{border-left-color:var(--accent)}
+.cli-error{border-left-color:var(--bad)}
+.cli-system{border-left-color:var(--ok)}
+.cli-head{display:flex;gap:10px;align-items:baseline;margin-bottom:4px;
+  font-size:.78rem;letter-spacing:.04em}
+.cli-prompt{color:var(--accent);font-weight:700;white-space:nowrap}
+.cli-user .cli-prompt{color:var(--text)}
+.cli-error .cli-prompt{color:var(--bad)}
+.cli-who{color:var(--muted);text-transform:uppercase;letter-spacing:.14em;font-size:.68rem}
+.cli-time{color:var(--muted);margin-left:auto;font-variant-numeric:tabular-nums}
+.cli-body{line-height:1.65;overflow-wrap:anywhere}
+.cli-para{margin:0 0 .7em}.cli-para:last-child{margin-bottom:0}
+.cli-line{display:block}
+.cli-bullet{padding-left:1.2em;text-indent:-.9em}
+.cli-bullet::before{content:"- ";color:var(--accent)}
+.cli-banner{border:1px solid var(--accent-dim);border-left:1px solid var(--accent-dim);
+  border-radius:12px;padding:16px 18px;background:#000;max-width:72ch}
+.cli-banner-title{font-weight:700;font-size:1.05rem;margin-bottom:8px;color:#fff}
+.cli-banner-line{color:var(--muted);line-height:1.7;min-height:1em;white-space:pre-wrap}
 .console-form{display:flex;gap:10px;align-items:center;max-width:820px;margin:12px 0}
-.console-form span{font-family:ui-monospace,Menlo,monospace;color:var(--accent);font-weight:700}
+.console-form span{font-family:ui-monospace,Menlo,monospace;color:var(--accent);font-weight:700;white-space:nowrap}
 .console-form input{font-family:ui-monospace,Menlo,Consolas,monospace}
 
 .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:40;

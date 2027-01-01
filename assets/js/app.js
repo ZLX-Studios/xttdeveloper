@@ -11,7 +11,7 @@ const store={get(k,d){try{const v=JSON.parse(localStorage.getItem(k));return v??
 let toastTimer=null;
 /* XUIDs never appear in UI copy (toasts/logs/profile) — only in ?xuid=. */
 const scrubXuid=s=>String(s).replace(/\s*·?\s*XUID\s+(?:xauth|XTT)-[A-Za-z0-9]{8,24}/gi,"")
-  .replace(/\b(?:xauth|XTT)-[A-Za-z0-9]{8,24}\b/gi,"").replace(/\s{2,}/g," ").trim();
+  .replace(/\b(?:xauth|XTT)-[A-Za-z0-9]{8,24}\b/gi,"").replace(/[ \t]{2,}/g," ").replace(/\n{3,}/g,"\n\n").trim();
 function toast(m){const t=$("#toast");t.textContent=scrubXuid(m);t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,2600)}
 async function copyText(text,label){try{await navigator.clipboard.writeText(text);toast((label||"Copied")+" ✓");log("copy",label||"text copied")}catch(e){toast("Copy failed — select and copy manually")}}
 function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"text/plain"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
@@ -855,12 +855,56 @@ function consoleColorInfo(hex){
 
 /* Console transcript is its OWN thing — command input/output only.
    Portal events go to the separate Logs panel via log(). */
-const consoleLines=["XTT Developer console — type help, or pixie to chat with Pixie here."];
+/* Organized terminal transcript: every turn is its own block —
+   prompt line, speaker label, optional timestamp, then tidy
+   wrapped output. No wall of text, PowerShell/Terminal style. */
+let consoleShowTime=store.get("xttdev.consoleTimestamps",true)!==false;
+const consoleBlocks=[];
+function consoleTime(){return new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
+function consoleBlock(kind,text){
+  consoleBlocks.push({kind,text:scrubXuid(String(text)),time:consoleTime()});
+  renderConsole();
+}
+function consoleBanner(title,lines){
+  consoleBlock("banner",title+"\n"+lines.join("\n"));
+}
+function consoleWelcome(){
+  consoleBlocks.length=0;
+  consoleBanner("XTT Developer Console",[
+    "Type  help    list commands",
+    "Type  pixie   chat with Pixie CLI",
+    "Logs live in their own panel — this is only the command line."]);
+}
+function formatConsoleText(text){
+  return text.split(/\n\n+/).map(para=>{
+    const lines=para.split("\n").map(line=>{
+      const bullet=line.match(/^\s*[-•]\s+(.*)$/);
+      if(bullet)return '<span class="cli-line cli-bullet">'+esc(bullet[1])+"</span>";
+      return '<span class="cli-line">'+esc(line)+"</span>";
+    }).join("");
+    return '<p class="cli-para">'+lines+"</p>";
+  }).join("");
+}
 function renderConsole(){
   const out=$("#consoleOut");if(!out)return;
-  out.textContent=consoleLines.join("\n");out.scrollTop=out.scrollHeight;
+  const labels={user:"you",pixie:"✦ pixie",output:"output",system:"system",error:"error",banner:""};
+  const prompts={user:"you ›",pixie:"pixie ›",output:"›",system:"›",error:"! ›",banner:""};
+  out.innerHTML=consoleBlocks.map(b=>{
+    if(b.kind==="banner"){
+      const [title,...rest]=b.text.split("\n");
+      return '<div class="cli-block cli-banner"><div class="cli-banner-title">'+esc(title)+"</div>"+
+        rest.map(l=>'<div class="cli-banner-line">'+esc(l)+"</div>").join("")+"</div>";
+    }
+    const head='<div class="cli-head"><span class="cli-prompt">'+esc(prompts[b.kind]||"›")+"</span>"+
+      '<span class="cli-who">'+esc(labels[b.kind]||b.kind)+"</span>"+
+      (consoleShowTime?'<span class="cli-time">'+esc(b.time)+"</span>":"")+"</div>";
+    return '<div class="cli-block cli-'+b.kind+'">'+head+
+      '<div class="cli-body">'+formatConsoleText(b.text)+"</div></div>";
+  }).join("");
+  out.scrollTop=out.scrollHeight;
 }
-function consoleSay(msg){consoleLines.push(scrubXuid(String(msg)));renderConsole()}
+function consoleSay(msg,kind){consoleBlock(kind||(pixieCli?"pixie":"output"),msg)}
+consoleWelcome();
 
 /* ---------- Pixie CLI ----------
    `pixie` enters an inline chat, Gemini-CLI style, for everyone
@@ -913,30 +957,43 @@ async function pixieAnswer(q){
 function setPixieCli(on){
   pixieCli=on;
   const prompt=$("#consolePrompt"),input=$("#consoleInput");
-  if(prompt)prompt.textContent=on?"✦":"›";
+  if(prompt)prompt.textContent=on?"pixie ›":"xttdev ›";
   if(input)input.placeholder=on?"Ask Pixie…  (/help, /exit)":"help — pixie, services, clock, joke…";
+}
+function pixieBanner(){
+  consoleBanner("✦  Pixie CLI",[
+    "Chat with Pixie, right here. Free, no key, for everyone.",
+    "",
+    "Ask about   XTT · maths · conversions · dates · jokes",
+    "Commands    /help   /open   /clear   /time   /exit"]);
 }
 async function enterPixieCli(firstQuestion,say){
   setPixieCli(true);
-  say("✦ Pixie CLI — chat with Pixie, right here. Free, no key, for everyone.\n"+
-      "   Ask about XTT, maths, conversions, dates, jokes.\n"+
-      "   /help commands · /open full Pixie · /clear · /exit back to console");
-  if(firstQuestion)say("✦ "+await pixieAnswer(firstQuestion));
+  pixieBanner();
+  if(firstQuestion)consoleBlock("pixie",await pixieAnswer(firstQuestion));
 }
 async function pixieCliInput(raw,say){
   if(raw.startsWith("/")){
     const cmd=raw.slice(1).trim().toLowerCase();
-    if(cmd==="exit"||cmd==="quit"){setPixieCli(false);say("✦ Pixie CLI closed. Back in the developer console — type help.");return}
-    if(cmd==="clear"){consoleLines.length=0;renderConsole();say("✦ Pixie CLI — /help for commands, /exit to leave.");return}
-    if(cmd==="help"){say("✦ Pixie CLI commands:\n"+
-      "- just type to chat (XTT, maths, conversions, dates, knock-knock jokes)\n"+
+    if(cmd==="exit"||cmd==="quit"){setPixieCli(false);
+      consoleBlock("system","Pixie CLI closed.\n\nBack in the developer console — type help for commands.");return}
+    if(cmd==="clear"){consoleBlocks.length=0;pixieBanner();return}
+    if(cmd==="time"||cmd==="timestamps"||cmd.startsWith("time ")){
+      const arg=cmd.split(/\s+/)[1];
+      consoleShowTime=arg==="off"?false:arg==="on"?true:!consoleShowTime;
+      store.set("xttdev.consoleTimestamps",consoleShowTime);renderConsole();
+      consoleBlock("system","Timestamps "+(consoleShowTime?"on":"off")+".  (/time to toggle)");return}
+    if(cmd==="help"){consoleBlock("system","Pixie CLI commands\n\n"+
+      "- Just type to chat — XTT, maths, conversions, dates, knock-knock jokes\n"+
       "- /open — full Pixie on XTT Search (web answers, your own key)\n"+
-      "- /clear — clear this chat\n- /exit — back to the developer console");return}
+      "- /clear — clear this chat and show the banner again\n"+
+      "- /time — show or hide timestamps\n"+
+      "- /exit — back to the developer console");return}
     if(cmd==="open"){window.open("https://search.xtt.one/pixie/","_blank","noopener");
-      say("✦ opening full Pixie ↗ (you're still in the CLI here)");return}
-    say("✦ unknown command /"+cmd+" — try /help");return;
+      consoleBlock("system","Opening full Pixie ↗\n\nYou're still in the CLI here.");return}
+    consoleBlock("error","Unknown command /"+cmd+"\n\nTry /help.");return;
   }
-  say("✦ "+await pixieAnswer(raw));
+  consoleBlock("pixie",await pixieAnswer(raw));
 }
 
 const CONSOLE_COMMANDS={
@@ -944,7 +1001,7 @@ const CONSOLE_COMMANDS={
     const one=arg.trim().toLowerCase();
     if(one){const c=CONSOLE_COMMANDS[one];
       say(c?c.usage+" — "+c.desc:"unknown command: "+one+" (try help)");return}
-    say("XTT Developer console — commands:\n"+Object.values(CONSOLE_COMMANDS)
+    say("XTT Developer console — commands\n\n"+Object.values(CONSOLE_COMMANDS)
       .map(c=>"- "+c.usage+" — "+c.desc).join("\n")+
       "\nTip: ↑/↓ recalls previous commands.");}},
   whoami:{usage:"whoami",desc:"who you are signed in as",run(arg,say){
@@ -953,7 +1010,7 @@ const CONSOLE_COMMANDS={
       " · "+(a.role||"Developer")+(isFounder(a)?" · ★ Founder":"")+
       (a.created?" · developer since "+String(a.created).slice(0,10):""));}},
   services:{usage:"services",desc:"list XTT services",run(arg,say){
-    say("XTT services (open <name> to visit):\n"+CONSOLE_SERVICES
+    say("XTT services — open <name> to visit\n\n"+CONSOLE_SERVICES
       .map(s=>"- "+s[0]+" — "+s[1]+" · "+s[2]).join("\n"));}},
   open:{usage:"open <service>",desc:"open a service in a new tab",run(arg,say){
     const name=arg.trim().toLowerCase();
@@ -961,10 +1018,10 @@ const CONSOLE_COMMANDS={
     if(!hit){say("unknown service: "+(name||"(none)")+" — try: "+CONSOLE_SERVICES.map(s=>s[0]).join(", "));return}
     window.open(hit[2],"_blank","noopener");say("opening "+hit[1]+" ↗");}},
   status:{usage:"status",desc:"check XTT services are reachable",async run(arg,say){
-    say("checking "+SITES.length+" services…");
+    consoleBlock("system","Checking "+SITES.length+" services…");
     const rows=await Promise.all(SITES.map(async([name,url])=>{
       const r=await probe(url);return"- "+name+": "+r.label+" · "+r.ms+" ms"}));
-    say(rows.join("\n"));}},
+    say("Service status\n\n"+rows.join("\n"));}},
   clock:{usage:"clock",desc:"real-time clock, Bucharest + local",run(arg,say){
     const d=new Date(),h12=settings().clock==="12";
     say("Bucharest "+fmtTime(d,"Europe/Bucharest",h12)+" · local "+fmtTime(d,null,h12)+
@@ -1050,21 +1107,21 @@ const CONSOLE_COMMANDS={
     const sides=Math.min(1000,Math.max(2,Number(arg)||6));
     say("🎲 "+(1+Math.floor(Math.random()*sides))+" (d"+sides+")");}},
   clear:{usage:"clear",desc:"clear the console (logs are separate)",run(arg,say){
-    consoleLines.length=0;renderConsole();}}
+    consoleWelcome();}}
 };
 $("#consoleForm").addEventListener("submit",async e=>{
   e.preventDefault();const input=$("#consoleInput"),raw=input.value.trim();input.value="";
   if(!raw)return;
   consoleHistory.push(raw);consoleHistIdx=consoleHistory.length;
   const say=consoleSay;
-  say((pixieCli?"you › ":"> ")+raw);
-  if(pixieCli){try{await pixieCliInput(raw,say)}catch(err){say("✦ "+err.message)}return}
+  consoleBlock("user",raw);
+  if(pixieCli){try{await pixieCliInput(raw,say)}catch(err){consoleBlock("error",err.message)}return}
   const splitAt=raw.search(/\s/);
   const cmd=(splitAt<0?raw:raw.slice(0,splitAt)).toLowerCase();
   const arg=splitAt<0?"":raw.slice(splitAt+1).trim();
   const entry=CONSOLE_COMMANDS[cmd];
-  if(!entry){say("unknown command: "+cmd+" (try help)");return}
-  try{await entry.run(arg,say)}catch(err){say(cmd+" failed: "+err.message)}
+  if(!entry){consoleBlock("error","Unknown command: "+cmd+"\n\nTry help.");return}
+  try{await entry.run(arg,say)}catch(err){consoleBlock("error",cmd+" failed: "+err.message)}
 });
 $("#consoleInput").addEventListener("keydown",e=>{
   if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
