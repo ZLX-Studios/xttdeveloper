@@ -12,7 +12,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
 <meta name="description" content="developer.xtt.one — the XTT developer portal. Register a free developer account, build with Pixie, XTT Search, XTTCHAT, XTT Docs and XTTPLAY.">
 <meta name="theme-color" content="#000000">
 <link rel="icon" type="image/png" href="/assets/img/xtt-logo-transparent.png">
-<link rel="stylesheet" href="/assets/css/main.css?v=12">
+<link rel="stylesheet" href="/assets/css/main.css?v=13">
 </head>
 <body>
 <header class="topbar">
@@ -115,6 +115,8 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
       <a href="#qr" data-route="qr">▦ QR Code</a>
       <a href="#lorem" data-route="lorem">≡ Lorem / Slug</a>
       <a href="#convert" data-route="convert">⇄ Unit Converter</a>
+      <p class="nav-head">★ Founder Exclusive</p>
+      <a href="#founder" data-route="founder" id="founderNav">★ Website Builder</a>
       <a href="#settings" data-route="settings">⚙ Settings</a>
     </nav>
     <p class="side-foot">Developer account stored for future sign-ins.<br>Free forever.</p>
@@ -137,6 +139,7 @@ location.replace("https://"+location.host+location.pathname+location.search+loca
         <a class="btn" href="#gamesubmit">Submit a game</a>
         <a class="btn" href="#embed">Embed XTTCHAT</a>
         <a class="btn" href="https://search.xtt.one/pixie/" target="_blank" rel="noopener">Talk to Pixie ↗</a>
+        <a class="btn" href="#founder" id="founderQuick" hidden>★ Website Builder</a>
       </div>
       <h2>XTT services for developers</h2>
       <div class="cards">
@@ -546,6 +549,47 @@ Build **free** things.
       <div class="btn-row"><button class="btn btn-danger" id="deleteAccountBtn" type="button">Delete developer account</button></div>
     </section>
 
+    <section class="panel" data-panel="founder" hidden>
+      <h1 class="shine">★ Founder Exclusive</h1>
+      <div id="founderLocked" class="note note-warn" hidden>
+        <p><strong>🔒 Founder only.</strong> This section is locked — it opens only for the Founder account. Everything else in the portal is yours, free forever.</p>
+      </div>
+      <div id="founderArea" hidden>
+        <p class="lede">Welcome back, Founder. This corner is yours alone.</p>
+        <h2>Website Builder <span class="tag">powered by Pixel</span></h2>
+        <p class="muted">Type the URL, its purpose, what it does and its slugs. Paste your own HTML if you have it — or leave it empty and Pixel writes the code. You get a site plan plus ready-to-ship HTML files.</p>
+        <form class="form-grid" id="wbForm">
+          <label>Site name (optional)<input id="wbName" maxlength="80" placeholder="Cool"></label>
+          <label>URL<input id="wbUrl" placeholder="cool.xtt.one" autocomplete="off"></label>
+          <label class="span2">Purpose<input id="wbPurpose" maxlength="500" placeholder="What is this site for?"></label>
+          <label class="span2">What it does<textarea id="wbDoes" rows="3" maxlength="1000" placeholder="What can people do on it?"></textarea></label>
+          <label class="span2">Slugs — one per line<textarea id="wbSlugs" rows="4" placeholder="about&#10;games&#10;docs/getting-started"></textarea></label>
+          <label class="span2">Your HTML for the home page (optional — leave empty and Pixel writes it)<textarea id="wbHtml" rows="6" placeholder="&lt;!DOCTYPE html&gt;…"></textarea></label>
+          <div class="btn-row span2">
+            <button class="btn btn-primary" type="submit">Build it, Pixel</button>
+            <button class="btn" id="wbSave" type="button">Save project</button>
+          </div>
+        </form>
+        <p class="form-error" id="wbError" role="alert"></p>
+        <div id="wbResult" hidden>
+          <h2>Site plan</h2>
+          <pre class="result" id="wbPlan"></pre>
+          <h2>Files</h2>
+          <div class="btn-row" id="wbFileTabs"></div>
+          <iframe id="wbPreview" title="Website preview" sandbox="" style="width:100%;height:480px;border:1px solid var(--line);border-radius:14px;background:#000"></iframe>
+          <pre class="result" id="wbCode"></pre>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="wbZip" type="button">Download ZIP (whole site)</button>
+            <button class="btn" id="wbHtmlDl" type="button">Download this file</button>
+            <button class="btn" data-copy="wbPlan" type="button">Copy plan</button>
+          </div>
+        </div>
+        <h2>Saved projects</h2>
+        <ul class="project-list" id="wbProjects"></ul>
+        <p class="muted" id="wbNoProjects">No saved Website Builder projects yet — they live in this browser, on your account.</p>
+      </div>
+    </section>
+
     <footer class="foot">
       <span>XTTDEVELOPER · free forever</span>
       <span class="muted">Registered developers only · account stored in your browser</span>
@@ -555,7 +599,8 @@ Build **free** things.
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="/assets/js/xtt-accounts-peer.js?v=12"></script>
-<script src="/assets/js/app.js?v=12"></script>
+<script src="/assets/js/xtt-accounts-peer.js?v=13"></script>
+<script src="/assets/js/founder-builder.js?v=13"></script>
+<script src="/assets/js/app.js?v=13"></script>
 </body>
 </html>

@@ -44,8 +44,8 @@ Regex Tester, DNS Lookup (DoH), HTTP Checker, Console/Logs, Settings
 The top bar shows a real-time clock (HH:MM:SS, date, Europe/Bucharest
 plus local time), updating every 250 ms.
 
-Only normal public developer features live here — nothing founder-only,
-no internal link systems.
+Normal public developer features for everyone, plus one Founder
+Exclusive section (below). No internal link systems are exposed.
 
 Style: black + Classic XTT Grey `#191919`, plain transparent XTT logo
 top-left, violet accent, shine headline. No profanity on the page.
@@ -53,8 +53,9 @@ top-left, violet accent, shine headline. No profanity on the page.
 ## Files
 
 - `index.html` — auth gate + whole portal (one page, hash routing)
-- `assets/css/main.css` — styles (`?v=10` cache-bust)
-- `assets/js/app.js` — all logic (`?v=10` cache-bust)
+- `assets/css/main.css` — styles (`?v=13` cache-bust)
+- `assets/js/app.js` — all logic (`?v=13` cache-bust)
+- `assets/js/founder-builder.js` — Website Builder generation (plan/HTML/ZIP)
 - `assets/img/xtt-logo-transparent.png` — canonical transparent logo
 - `404.html` — real 404; known section slugs bounce to the hash route
 - `CNAME` — `developer.xtt.one`
@@ -78,7 +79,7 @@ python3 -m http.server 8000
 - Account warning banner removed.
 - 39 sections: added JWT, URL tools, Markdown, Cron, Timestamp, Password, Hash, Diff, Meta Tags, Robots+Sitemap, Gradient/Shadow, QR, Lorem/Slug, Unit Converter.
 - Sign-in links to `https://accounts.xtt.one/authorize/?id=#DEVELOPER%/[account]/account.select` (detected account preselected in the segment); authorize returns with a 30-minute proof the portal verifies (judged at arrival, local account checked before waiting on registry sync; expired / not-synced / invalid get distinct retry errors).
-- Cache `?v=12`.
+- Cache `?v=13`.
 
 ## Update: XUID
 - Authorize sign-in returns to `developer.xtt.one/?xuid=<XUID>#authorize/…`; the portal accepts `?xuid=`, keeps the account's canonical XUID in the URL (a mismatched value is replaced, not trusted). XUID is **never shown in the UI** (sidebar/profile show display name, then username/email; toasts/logs scrubbed) — only in `?xuid=`. Sessions never expire by date/year.
@@ -92,3 +93,22 @@ from it with no registry sync — fixing "account hasn't synced" when
 localStorage on this origin has never seen the account. A profile-only
 stub account is materialized from the cookie; registry sync/import later
 fills in credentials. Logout/delete clear the cookie.
+
+## Founder Exclusive: Website Builder (powered by Pixel)
+
+`#founder` (also `#websitebuilder`, `/founder`, `/websitebuilder`) is a
+Founder Exclusive section. Non-founders see it locked (🔒 in the sidebar,
+locked panel, no builder). Only the Founder account (founder role/email)
+opens it.
+
+Website Builder form: site name (optional), URL, purpose, what it does,
+slugs (one per line), and optional pasted HTML for the home page — leave
+the HTML empty and Pixel generates the code. Output: a site plan
+(pages, files, GitHub Pages + DNS ship steps), per-file preview
+(sandboxed iframe) + code view, single-file download, whole-site ZIP
+download (store-method ZIP built in-browser, includes `index.html`,
+`<slug>/index.html` per slug, `404.html`, `CNAME` when a host is given,
+and `PLAN.md`), and projects saved per-account in this browser
+(`xttdev.founderSites.<user>`). Generation is local
+(`assets/js/founder-builder.js`, no DOM, Node-testable); nothing is
+published automatically.

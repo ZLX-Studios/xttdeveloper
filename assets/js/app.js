@@ -326,17 +326,19 @@ $("#logoutBtn").addEventListener("click",()=>{log("account","logged out");curren
 
 /* ---------- routing ---------- */
 const ROUTES=["overview","profile","projects","analytics","status","changelog","support","api","keys","embed",
- "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid","color","regex","dns","http","console","jwt","urltools","markdown","cron","timestamp","password","hash","diff","meta","seo","gradient","qr","lorem","convert","settings"];
-const TITLES={api:"API Documentation",docstemplate:"Docs Template",gamesubmit:"Submit a Game",deeplink:"Link Builder",bang:"Bang Creator",http:"HTTP Checker",dns:"DNS Lookup",uuid:"UUID Generator",json:"JSON Formatter"};
+ "docstemplate","gamesubmit","manifest","deeplink","bang","webhooks","json","base64","uuid","color","regex","dns","http","console","jwt","urltools","markdown","cron","timestamp","password","hash","diff","meta","seo","gradient","qr","lorem","convert","founder","settings"];
+const TITLES={founder:"Founder Exclusive",api:"API Documentation",docstemplate:"Docs Template",gamesubmit:"Submit a Game",deeplink:"Link Builder",bang:"Bang Creator",http:"HTTP Checker",dns:"DNS Lookup",uuid:"UUID Generator",json:"JSON Formatter"};
 function route(){
   if(!currentUser)return;
   let name=(location.hash||"#overview").slice(1).toLowerCase();
+  if(name==="websitebuilder")name="founder";
   if(!ROUTES.includes(name))name="overview";
   $$("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==name);
   $$("#sideNav a").forEach(a=>a.classList.toggle("active",a.dataset.route===name));
   document.title=name==="overview"?"XTT Developer Portal":(TITLES[name]||name[0].toUpperCase()+name.slice(1))+" · XTT Developer";
   if(name==="analytics")renderAnalytics();
   if(name==="overview")renderStats();
+  if(name==="founder")renderFounderGate();
   closeSidebar();window.scrollTo(0,0);
 }
 window.addEventListener("hashchange",route);
@@ -365,6 +367,7 @@ function renderIdentity(){
   $("#profBio").value=a.bio||"";
   if(!$("#mfDev").value)$("#mfDev").value=a.company||a.display;
   if(!$("#gameDev").value)$("#gameDev").value=a.company||a.display;
+  renderFounderGate();
 }
 $("#profileForm").addEventListener("submit",e=>{
   e.preventDefault();
@@ -398,7 +401,7 @@ $("#exportBtn").addEventListener("click",()=>{
   const a=account();if(!a)return;
   const data={format:"xtt-developer-account",version:1,exported:new Date().toISOString(),
     account:a,projects:loadUser("projects",[]),tickets:loadUser("tickets",[]),
-    bangs:loadUser("bangs",[]),settings:settings(),logs:loadUser("logs",[]).map(l=>({...l,msg:scrubXuid(l.msg)}))};
+    bangs:loadUser("bangs",[]),founderSites:loadUser("founderSites",[]),settings:settings(),logs:loadUser("logs",[]).map(l=>({...l,msg:scrubXuid(l.msg)}))};
   download(currentUser+".xttdeveloper.json",JSON.stringify(data,null,2),"application/json");
   log("account","account exported (no API keys included)");
 });
@@ -412,14 +415,14 @@ $("#importFile").addEventListener("change",async e=>{
     all[user]={...data.account,xuid:xuidOf({...data.account,username:user})};
     store.set(ACCOUNTS,all);currentUser=user;store.set(SESSION,user);writeSessionCookie(all[user]);
     saveUser("projects",data.projects||[]);saveUser("tickets",data.tickets||[]);
-    saveUser("bangs",data.bangs||[]);saveUser("settings",data.settings||{});saveUser("logs",data.logs||[]);
+    saveUser("bangs",data.bangs||[]);saveUser("founderSites",data.founderSites||[]);saveUser("settings",data.settings||{});saveUser("logs",data.logs||[]);
     showApp();log("account","account imported");toast("Account imported ✓");
   }catch(err){toast("Import failed: not an XTT developer account file")}
   e.target.value="";
 });
 $("#deleteAccountBtn").addEventListener("click",()=>{
   if(prompt("Type your username to delete your developer account:")!==currentUser){toast("Deletion cancelled");return}
-  for(const k of["projects","tickets","bangs","settings","logs","keys"])store.del(userKey(k));
+  for(const k of["projects","tickets","bangs","settings","logs","keys","founderSites"])store.del(userKey(k));
   const all=loadAccounts();delete all[currentUser];store.set(ACCOUNTS,all);
   currentUser=null;store.del(SESSION);clearSessionCookie();showAuth();setTab(false);toast("Developer account deleted");
 });
@@ -882,11 +885,111 @@ function runConv(){const v=Number(val("convVal"))||0,f=val("convFrom");const map
 ["convVal","convFrom"].forEach(id=>on(id,"input",runConv));
 runMd();runCron();runMeta();runSeo();runGrad();runQr();runConv();
 
+
+/* ---------- Founder Exclusive: Website Builder (powered by Pixel) ----------
+   Visible as a locked section to everyone; the builder itself only
+   opens for the Founder account (role/email). Generation lives in
+   founder-builder.js; projects save per-account in this browser. */
+let wbSite=null,wbFileIdx=0;
+function renderFounderGate(){
+  const founder=isFounder(account());
+  const locked=$("#founderLocked"),area=$("#founderArea"),nav=$("#founderNav"),quick=$("#founderQuick");
+  if(locked)locked.hidden=founder;
+  if(area)area.hidden=!founder;
+  if(quick)quick.hidden=!founder;
+  if(nav){nav.textContent=founder?"★ Website Builder":"🔒 Website Builder";
+    nav.classList.toggle("nav-locked",!founder)}
+  if(founder)renderWbProjects();
+}
+function wbInput(){return{name:val("wbName"),url:val("wbUrl"),purpose:val("wbPurpose"),
+  does:val("wbDoes"),slugs:val("wbSlugs"),html:val("wbHtml")}}
+function wbBuild(){
+  if(!isFounder(account())){toast("Founder only ★");return null}
+  if(typeof XttFounderBuilder==="undefined"){toast("Builder still loading — try again");return null}
+  const input=wbInput();
+  if(!input.url.trim()&&!input.name.trim()&&!input.purpose.trim()){
+    $("#wbError").textContent="Give Pixel at least a URL (or a name / purpose) to build from.";return null}
+  $("#wbError").textContent="";
+  wbSite=XttFounderBuilder.buildSite(input);wbFileIdx=0;
+  $("#wbResult").hidden=false;
+  $("#wbPlan").textContent=wbSite.plan;
+  renderWbFiles();
+  log("founder","website built: "+(wbSite.host||wbSite.name)+" ("+wbSite.files.length+" files)");
+  return wbSite;
+}
+function renderWbFiles(){
+  if(!wbSite)return;
+  const tabs=$("#wbFileTabs");tabs.innerHTML="";
+  wbSite.files.forEach((f,i)=>{
+    const b=document.createElement("button");
+    b.type="button";b.className="btn btn-small"+(i===wbFileIdx?" active":"");
+    b.textContent=f.path;
+    b.addEventListener("click",()=>{wbFileIdx=i;renderWbFiles()});
+    tabs.appendChild(b);
+  });
+  const file=wbSite.files[wbFileIdx];
+  $("#wbCode").textContent=file.content;
+  const frame=$("#wbPreview");
+  if(/\.html$/.test(file.path)){frame.hidden=false;frame.srcdoc=file.content}
+  else frame.hidden=true;
+}
+function downloadBlob(name,bytes,type){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([bytes],{type:type||"application/octet-stream"}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+on("wbForm","submit",e=>{e.preventDefault();
+  if(wbBuild())toast("Built it ★ Preview below — ZIP when you're happy")});
+on("wbZip","click",()=>{const site=wbSite||wbBuild();if(!site)return;
+  const zipName=(XttFounderBuilder.slugify(site.host||site.name)||"xtt-site")+".zip";
+  downloadBlob(zipName,XttFounderBuilder.zipFiles(site.files),"application/zip");
+  log("founder","website ZIP downloaded: "+zipName);toast("ZIP downloaded ✓")});
+on("wbHtmlDl","click",()=>{if(!wbSite)return;const f=wbSite.files[wbFileIdx];
+  download(f.path.split("/").pop(),f.content,/\.html$/.test(f.path)?"text/html":"text/plain")});
+on("wbSave","click",()=>{
+  if(!isFounder(account())){toast("Founder only ★");return}
+  const input=wbInput();
+  if(!input.url.trim()&&!input.name.trim()){$("#wbError").textContent="Add a URL or name before saving.";return}
+  const site=XttFounderBuilder.buildSite(input);
+  const projects=loadUser("founderSites",[]);
+  const entry={id:Date.now(),savedAt:new Date().toISOString(),name:site.name,url:site.url,input};
+  const at=projects.findIndex(x=>x.url&&x.url===site.url);
+  if(at>=0)projects[at]=entry;else projects.unshift(entry);
+  saveUser("founderSites",projects.slice(0,50));
+  renderWbProjects();log("founder","website project saved: "+site.name);
+  toast("Project saved ★")});
+function renderWbProjects(){
+  const list=$("#wbProjects");if(!list||!currentUser)return;
+  const projects=isFounder(account())?loadUser("founderSites",[]):[];
+  $("#wbNoProjects").hidden=projects.length>0;
+  list.innerHTML="";
+  projects.forEach(proj=>{
+    const li=document.createElement("li");li.className="project-item";
+    li.innerHTML='<span class="project-meta"><strong></strong><small></small></span>'+
+      '<button class="btn btn-small" data-a="load" type="button">Load</button>'+
+      '<button class="btn btn-small btn-danger" data-a="del" type="button">Delete</button>';
+    li.querySelector("strong").textContent="★ "+proj.name;
+    li.querySelector("small").textContent=(proj.url||"no URL yet")+" · saved "+
+      String(proj.savedAt||"").slice(0,10);
+    li.querySelector('[data-a="load"]').addEventListener("click",()=>{
+      const i=proj.input||{};
+      $("#wbName").value=i.name||"";$("#wbUrl").value=i.url||"";
+      $("#wbPurpose").value=i.purpose||"";$("#wbDoes").value=i.does||"";
+      $("#wbSlugs").value=i.slugs||"";$("#wbHtml").value=i.html||"";
+      if(wbBuild())toast("Loaded ★ "+proj.name);
+    });
+    li.querySelector('[data-a="del"]').addEventListener("click",()=>{
+      saveUser("founderSites",loadUser("founderSites",[]).filter(x=>x.id!==proj.id));
+      renderWbProjects();toast("Project deleted")});
+    list.appendChild(li);
+  });
+}
+
 function renderAll(){
   renderStats();renderProjects();renderTickets();renderKeys();renderBangs();renderStatus();
   renderChangelog();renderLogs();updateApiSearch();updateLink();updateEmbed();
   $("#docsOut").textContent=docsJson();$("#manifestOut").textContent=manifestJson();
-  $("#bangOut").textContent=bangUrl();renderColor();runRegex();
+  $("#bangOut").textContent=bangUrl();renderColor();runRegex();renderFounderGate();
 }
 (async function init(){
   if(await handleAuthorizeReturn())return;

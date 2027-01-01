@@ -176,3 +176,7 @@ body.reduce-motion{scroll-behavior:auto}
   .bar-row{grid-template-columns:90px 1fr 36px}
 }
 .badge-founder{display:inline-block;border:1px solid #d4af37;color:#ffd75e;background:rgba(212,175,55,.12);border-radius:999px;padding:3px 12px;font-size:.85rem;font-weight:700}
+
+/* Founder Exclusive */
+.sidebar a.nav-locked{color:var(--muted)}
+#wbFileTabs .btn.active{background:var(--accent-dim);border-color:var(--accent-dim);color:#fff}
